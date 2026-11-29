@@ -33,6 +33,15 @@ const schema = new Schema(
       required: true,
     },
 
+    cardPortraitPhoto: {
+      type: PhotoSchema,
+    },
+
+    showCardDetails: {
+      type: Boolean,
+      default: true,
+    },
+
     videoUpload: {
       type: Schema.Types.ObjectId,
       ref: 'video_uploads',

@@ -163,6 +163,9 @@ export class Purge {
     await Promise.all([
       S3.deleteObject(videoDocument.portraitPhoto.Key, videoDocument.portraitPhoto.Bucket),
       S3.deleteObject(videoDocument.landscapePhoto.Key, videoDocument.landscapePhoto.Bucket),
+      videoDocument.cardPortraitPhoto
+        ? S3.deleteObject(videoDocument.cardPortraitPhoto.Key, videoDocument.cardPortraitPhoto.Bucket)
+        : Promise.resolve(),
     ])
   }
 }

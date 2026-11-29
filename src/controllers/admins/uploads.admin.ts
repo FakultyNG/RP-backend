@@ -110,6 +110,7 @@ export class AdminUploadController {
       ...JSON.parse(body.data),
       landscapePoster: files.landscapePoster?.[0],
       portraitPoster: files.portraitPoster?.[0],
+      cardPortraitPoster: files.cardPortraitPoster?.[0],
       trailer: files.trailer?.[0],
     }
 
@@ -245,6 +246,7 @@ export class AdminUploadController {
     const data: Partial<MovieData> = {
       landscapePoster: files.landscapePoster?.[0],
       portraitPoster: files.portraitPoster?.[0],
+      cardPortraitPoster: files.cardPortraitPoster?.[0],
       trailer: files.trailer?.[0],
       video: files.video?.[0],
     }

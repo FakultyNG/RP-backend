@@ -73,6 +73,8 @@ export type MovieData = {
   //files
   landscapePoster: MulterFile
   portraitPoster: MulterFile
+  cardPortraitPoster?: MulterFile
+  showCardDetails?: boolean
   trailer?: MulterFile
   video?: MulterFile
   trailerUploadId?: string
@@ -174,6 +176,8 @@ export class UploadMediaUtils {
       this.allowMimetype(data.portraitPoster, 'image', 'portraitPoster must be an image')
     data.landscapePoster &&
       this.allowMimetype(data.landscapePoster, 'image', 'landscapePoster must be an image')
+    data.cardPortraitPoster &&
+      this.allowMimetype(data.cardPortraitPoster, 'image', 'cardPortraitPoster must be an image')
     data.trailer && this.allowMimetype(data.trailer, 'video', ' trailer must be a video file')
     data.video && this.allowMimetype(data.video, 'video', 'video must be a video file')
   }

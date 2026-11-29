@@ -22,6 +22,8 @@ export interface Movie {
   createdAt: string
   landscapePhoto: LandscapePhoto
   portraitPhoto: LandscapePhoto
+  cardPortraitPhoto?: LandscapePhoto
+  showCardDetails?: boolean
 
   vidClass: string
   defaultRating: number

@@ -520,6 +520,14 @@ export class VideoRepo {
         $set: {
           landscapePhoto: { $concat: [env.CDN_IMAGES_BASE_URL, '/', '$landscapePhoto.Key'] },
           portraitPhoto: { $concat: [env.CDN_IMAGES_BASE_URL, '/', '$portraitPhoto.Key'] },
+          cardPortraitPhoto: {
+            $cond: [
+              { $ifNull: ['$cardPortraitPhoto.Key', false] },
+              { $concat: [env.CDN_IMAGES_BASE_URL, '/', '$cardPortraitPhoto.Key'] },
+              { $concat: [env.CDN_IMAGES_BASE_URL, '/', '$portraitPhoto.Key'] },
+            ],
+          },
+          showCardDetails: { $ifNull: ['$showCardDetails', true] },
         },
       },
 
@@ -1011,6 +1019,8 @@ export interface VodCardResponse {
   showViews: boolean
   landscapePhoto: string
   portraitPhoto: string
+  cardPortraitPhoto: string
+  showCardDetails: boolean
   createdAt: string
   viewsCount: number
   averageRating: number

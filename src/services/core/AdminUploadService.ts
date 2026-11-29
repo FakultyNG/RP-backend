@@ -99,6 +99,13 @@ export class AdminUploadService {
         'landscapePoster must be an image',
       )
 
+    data.cardPortraitPoster &&
+      UploadMediaUtils.allowMimetype(
+        data.cardPortraitPoster,
+        'image',
+        'cardPortraitPoster must be an image',
+      )
+
     data.trailer &&
       UploadMediaUtils.allowMimetype(data.trailer, 'video', ' trailer must be a video file')
 
@@ -158,6 +165,7 @@ export class AdminUploadService {
       active: data.draft ? false : data.active,
       draft: Boolean(data.draft),
       showViews: data.showViews,
+      showCardDetails: data.showCardDetails,
     })
 
     return videoDoc
@@ -193,6 +201,18 @@ export class AdminUploadService {
     videoDocument.portraitPhoto = {
       Bucket: posterUploads.portraitUpload.Bucket,
       Key: posterUploads.portraitUpload.Key,
+    }
+
+    if (params.data.cardPortraitPoster) {
+      const cardPortraitUpload = await MediaManagement.storeImageAndSubtitle(
+        params.data.cardPortraitPoster,
+        expiry,
+        'portrait-poster',
+      )
+      videoDocument.cardPortraitPhoto = {
+        Bucket: cardPortraitUpload.Bucket,
+        Key: cardPortraitUpload.Key,
+      }
     }
 
     if (params.data.trailer || params.data.trailerUploadId) {
@@ -538,6 +558,12 @@ export class AdminUploadService {
           Bucket: videoDocument.landscapePhoto.Bucket,
         }
       : undefined
+    const previousCardPortraitPhoto = data.cardPortraitPoster
+      ? videoDocument.cardPortraitPhoto && {
+          Key: videoDocument.cardPortraitPhoto.Key,
+          Bucket: videoDocument.cardPortraitPhoto.Bucket,
+        }
+      : undefined
 
     if (data.description !== undefined) videoDocument.description = data.description
     if (data.title !== undefined) videoDocument.title = data.title
@@ -588,6 +614,7 @@ export class AdminUploadService {
     if (data.active !== undefined) videoDocument.active = data.active
     if (data.draft !== undefined) videoDocument.draft = data.draft
     if (data.showViews !== undefined) videoDocument.showViews = data.showViews
+    if (data.showCardDetails !== undefined) videoDocument.showCardDetails = data.showCardDetails
     if (data.portraitPoster) {
       const potraitUpload = await MediaManagement.storeImageAndSubtitle(
         data.portraitPoster,
@@ -614,6 +641,19 @@ export class AdminUploadService {
         Key: newLandscapePoster.Key,
       }
       videoDocument.markModified('landscapePhoto')
+    }
+
+    if (data.cardPortraitPoster) {
+      const newCardPortraitPoster = await MediaManagement.storeImageAndSubtitle(
+        data.cardPortraitPoster,
+        expiry,
+        'portrait-poster',
+      )
+      videoDocument.cardPortraitPhoto = {
+        Bucket: newCardPortraitPoster.Bucket,
+        Key: newCardPortraitPoster.Key,
+      }
+      videoDocument.markModified('cardPortraitPhoto')
     }
 
     if (data.removeVideo) {
@@ -697,6 +737,12 @@ export class AdminUploadService {
     }
     if (previousLandscapePhoto) {
       void MediaManagement.deleteObject(previousLandscapePhoto.Key, previousLandscapePhoto.Bucket)
+    }
+    if (previousCardPortraitPhoto) {
+      void MediaManagement.deleteObject(
+        previousCardPortraitPhoto.Key,
+        previousCardPortraitPhoto.Bucket,
+      )
     }
 
     return { video: videoDocument, replacedUploads }
@@ -1004,6 +1050,8 @@ export type MovieData = {
   //files
   landscapePoster: MulterFile
   portraitPoster: MulterFile
+  cardPortraitPoster?: MulterFile
+  showCardDetails?: boolean
   trailer?: MulterFile
   video?: MulterFile
   trailerUploadId?: string

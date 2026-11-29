@@ -75,6 +75,8 @@ export const addMovieOrSkitSchema = Joi.object({
   // files
   landscapePoster: Joi.object().required(),
   portraitPoster: Joi.object().required(),
+  cardPortraitPoster: Joi.object().optional(),
+  showCardDetails: Joi.boolean(),
 
   trailer: Joi.object().optional(), // file
   trailerUploadId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
@@ -119,6 +121,8 @@ export const addSeriesSchema = Joi.object({
   // files
   landscapePoster: Joi.object().required(),
   portraitPoster: Joi.object().required(),
+  cardPortraitPoster: Joi.object().optional(),
+  showCardDetails: Joi.boolean(),
 
   trailer: Joi.object().optional(), // file
   trailerUploadId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
@@ -154,6 +158,8 @@ export const addMusicVideoSchema = Joi.object({
   // files
   landscapePoster: Joi.object().required(),
   portraitPoster: Joi.object().required(),
+  cardPortraitPoster: Joi.object().optional(),
+  showCardDetails: Joi.boolean(),
 
   video: Joi.object().optional(), // file
   videoUploadId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
@@ -199,6 +205,8 @@ export const editVideoSchema = Joi.object({
   // files
   landscapePoster: Joi.object(),
   portraitPoster: Joi.object(),
+  cardPortraitPoster: Joi.object(),
+  showCardDetails: Joi.boolean(),
 
   video: Joi.object(), // file
   videoUploadId: MONGO_DB_OBJECT_ID_SCHEMA,

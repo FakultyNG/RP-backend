@@ -72,6 +72,7 @@ export class Multer {
     { name: 'video', maxCount: 1 },
     { name: 'landscapePoster', maxCount: 1 },
     { name: 'portraitPoster', maxCount: 1 },
+    { name: 'cardPortraitPoster', maxCount: 1 },
   ])
 
   static createLiveConfig = this._configs.multipleTypesConfig.fields([
