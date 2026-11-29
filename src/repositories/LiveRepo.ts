@@ -244,10 +244,7 @@ export class LiveRepo {
           $match: {
             featured: true,
             expired: false,
-            $or: [
-              { feat_expiry: { $exists: false } },
-              { feat_expiry: { $gt: now } },
-            ],
+            $or: [{ feat_expiry: { $exists: false } }, { feat_expiry: { $gt: now } }],
           },
         },
         {
@@ -265,15 +262,14 @@ export class LiveRepo {
   static getAdminFeatured = async (page = 1, limit = 50) => {
     const now = new Date()
     return await this.fetchLivesAggr({
-      prevStages: [{
-        $match: {
-          featured: true,
-          $or: [
-            { feat_expiry: { $exists: false } },
-            { feat_expiry: { $gt: now } },
-          ],
+      prevStages: [
+        {
+          $match: {
+            featured: true,
+            $or: [{ feat_expiry: { $exists: false } }, { feat_expiry: { $gt: now } }],
+          },
         },
-      }],
+      ],
       sortStage: { $sort: { feat_expiry: -1, _id: -1 } },
       excludeExpired: false,
       includeOnlyHasPaid: false,
@@ -370,10 +366,10 @@ export class LiveRepo {
 
       ...(excludeExpired
         ? [
-          {
-            $match: { expiry: { $gt: new Date() } },
-          },
-        ]
+            {
+              $match: { expiry: { $gt: new Date() } },
+            },
+          ]
         : []),
 
       ...prevStages,
@@ -401,8 +397,8 @@ export class LiveRepo {
       {
         $lookup: {
           from: 'video_uploads',
-          localField: '_id',
-          foreignField: 'parentId',
+          localField: 'previewVideoUpload',
+          foreignField: '_id',
           as: 'previewVideoUploads',
           pipeline: [
             { $match: { isTranscoded: true } },

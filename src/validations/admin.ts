@@ -24,6 +24,10 @@ export const addEpisodeSchema = Joi.object({
   videoUploadId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
   trailerUploadId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
   draft: Joi.boolean().default(false),
+  recapStartSeconds: Joi.number().min(0).optional(),
+  recapEndSeconds: Joi.number().greater(Joi.ref('recapStartSeconds')).optional(),
+  introStartSeconds: Joi.number().min(0).optional(),
+  introEndSeconds: Joi.number().greater(Joi.ref('introStartSeconds')).optional(),
 })
   .oxor('trailerLink', 'trailer', 'trailerUploadId')
   .oxor('video', 'videoLink', 'videoUploadId')
@@ -43,10 +47,14 @@ export const editEpisodeSchema = Joi.object({
   videoUploadId: MONGO_DB_OBJECT_ID_SCHEMA,
   trailerUploadId: MONGO_DB_OBJECT_ID_SCHEMA,
   draft: Joi.boolean(),
+  recapStartSeconds: Joi.number().min(0).allow(null),
+  recapEndSeconds: Joi.number().min(0).allow(null),
+  introStartSeconds: Joi.number().min(0).allow(null),
+  introEndSeconds: Joi.number().min(0).allow(null),
 })
   .oxor('trailerLink', 'trailer', 'trailerUploadId')
   .oxor('video', 'videoLink', 'videoUploadId')
-  .or('title', 'description', 'videoLink', 'trailerLink', 'video', 'trailer', 'videoUploadId', 'trailerUploadId', 'draft')
+  .or('title', 'description', 'videoLink', 'trailerLink', 'video', 'trailer', 'videoUploadId', 'trailerUploadId', 'draft', 'recapStartSeconds', 'recapEndSeconds', 'introStartSeconds', 'introEndSeconds')
 
 export const addMovieOrSkitSchema = Joi.object({
   title: STRING_SCHEMA.required(),

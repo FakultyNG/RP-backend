@@ -92,9 +92,7 @@ export class VideoRepo {
   private static categoryMusicVideoScope = async (categoryId: string) => {
     const category = await CategoryEnumModel.findById(categoryId).select('name').lean()
     const isMusicVideoCategory = /music/i.test(category?.name ?? '')
-    return isMusicVideoCategory
-      ? { type: 'music-video' }
-      : this.musicVideoScope
+    return isMusicVideoCategory ? { type: 'music-video' } : this.musicVideoScope
   }
 
   private static contextualMusicVideoScope = async (vodId: unknown) => {
@@ -102,9 +100,7 @@ export class VideoRepo {
       return this.musicVideoScope
     }
     const source = await VideoModel.findById(vodId).select('type').lean()
-    return source?.type === 'music-video'
-      ? { type: 'music-video' }
-      : this.musicVideoScope
+    return source?.type === 'music-video' ? { type: 'music-video' } : this.musicVideoScope
   }
 
   static computeEngagements = async ({
@@ -271,7 +267,7 @@ export class VideoRepo {
       page,
       limit,
       excludePreReleased: false,
-      excludeExpired: false
+      excludeExpired: false,
     })
   }
 
@@ -365,42 +361,33 @@ export class VideoRepo {
             {
               $lookup: {
                 from: 'video_uploads',
-                localField: '_id',
-                foreignField: 'parentId',
-                as: 'videoUpload',
+                // Resolve the exact uploads referenced by this episode. Looking
+                // up by parentId can return an older, orphaned upload left
+                // behind after a replacement and make playback nondeterministic.
+                let: {
+                  videoUploadId: '$videoUpload',
+                  trailerUploadId: '$trailerUpload',
+                },
+                as: 'resolvedUploads',
                 pipeline: [
                   {
+                    $match: {
+                      $expr: {
+                        $or: [
+                          { $eq: ['$_id', '$$videoUploadId'] },
+                          { $eq: ['$_id', '$$trailerUploadId'] },
+                        ],
+                      },
+                    },
+                  },
+                  {
                     $project: {
+                      _id: true,
                       parentType: true,
                       resolutions: true,
                       hlsKey: true,
                       hlsStatus: true,
                       hlsError: true,
-                    },
-                  },
-                  {
-                    $facet: {
-                      trailer: [
-                        {
-                          $match: {
-                            parentType: 'episode-trailer',
-                          },
-                        },
-                      ],
-                      video: [
-                        {
-                          $match: {
-                            parentType: 'episode',
-                          },
-                        },
-                      ],
-                    },
-                  },
-
-                  {
-                    $set: {
-                      trailer: { $first: '$trailer' },
-                      video: { $first: '$video' },
                     },
                   },
                 ],
@@ -409,15 +396,41 @@ export class VideoRepo {
 
             {
               $set: {
-                trailerUpload: { $ifNull: [{ $first: '$videoUpload.trailer' }, null] },
-                videoUpload: { $ifNull: [{ $first: '$videoUpload.video' }, null] },
+                trailerUpload: {
+                  $ifNull: [
+                    {
+                      $first: {
+                        $filter: {
+                          input: '$resolvedUploads',
+                          as: 'upload',
+                          cond: { $eq: ['$$upload._id', '$trailerUpload'] },
+                        },
+                      },
+                    },
+                    null,
+                  ],
+                },
+                videoUpload: {
+                  $ifNull: [
+                    {
+                      $first: {
+                        $filter: {
+                          input: '$resolvedUploads',
+                          as: 'upload',
+                          cond: { $eq: ['$$upload._id', '$videoUpload'] },
+                        },
+                      },
+                    },
+                    null,
+                  ],
+                },
               },
             },
 
+            { $unset: 'resolvedUploads' },
+
             {
-              $unset: includeProcessing
-                ? ['__v']
-                : ['isVideoReady', 'isTrailerReady', '__v'],
+              $unset: includeProcessing ? ['__v'] : ['isVideoReady', 'isTrailerReady', '__v'],
             },
           ],
         },
@@ -482,7 +495,12 @@ export class VideoRepo {
           {
             $match: {
               $or: [
-                { type: { $ne: 'series' }, draft: { $ne: true }, isVideoReady: true, isTrailerReady: true },
+                {
+                  type: { $ne: 'series' },
+                  draft: { $ne: true },
+                  isVideoReady: true,
+                  isTrailerReady: true,
+                },
                 { type: 'series', draft: { $ne: true }, '_readyEpisodes.0': { $exists: true } },
               ],
             },
@@ -513,10 +531,22 @@ export class VideoRepo {
       {
         $lookup: {
           from: 'video_uploads',
-          localField: '_id',
-          foreignField: 'parentId',
-          as: 'videoUpload',
+          let: {
+            videoUploadId: '$videoUpload',
+            trailerUploadId: '$trailerUpload',
+          },
+          as: 'resolvedUploads',
           pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $or: [
+                    { $eq: ['$_id', '$$videoUploadId'] },
+                    { $eq: ['$_id', '$$trailerUploadId'] },
+                  ],
+                },
+              },
+            },
             {
               $project: {
                 _id: true,
@@ -525,31 +555,6 @@ export class VideoRepo {
                 hlsKey: true,
                 hlsStatus: true,
                 hlsError: true,
-              },
-            },
-            {
-              $facet: {
-                trailer: [
-                  {
-                    $match: {
-                      parentType: 'vod-trailer',
-                    },
-                  },
-                ],
-                video: [
-                  {
-                    $match: {
-                      parentType: 'vod',
-                    },
-                  },
-                ],
-              },
-            },
-
-            {
-              $set: {
-                trailer: { $first: '$trailer' },
-                video: { $first: '$video' },
               },
             },
           ],
@@ -578,8 +583,34 @@ export class VideoRepo {
 
       {
         $set: {
-          videoUpload: { $ifNull: [{ $first: '$videoUpload.video' }, null] },
-          trailerUpload: { $ifNull: [{ $first: '$videoUpload.trailer' }, null] },
+          videoUpload: {
+            $ifNull: [
+              {
+                $first: {
+                  $filter: {
+                    input: '$resolvedUploads',
+                    as: 'upload',
+                    cond: { $eq: ['$$upload._id', '$videoUpload'] },
+                  },
+                },
+              },
+              null,
+            ],
+          },
+          trailerUpload: {
+            $ifNull: [
+              {
+                $first: {
+                  $filter: {
+                    input: '$resolvedUploads',
+                    as: 'upload',
+                    cond: { $eq: ['$$upload._id', '$trailerUpload'] },
+                  },
+                },
+              },
+              null,
+            ],
+          },
         },
       },
 
@@ -597,28 +628,29 @@ export class VideoRepo {
           'relatedCastMatches',
           'relatedArtistMatch',
           'relatedScore',
+          'resolvedUploads',
         ],
       },
 
       ...(populateCasts
         ? [
-          {
-            $lookup: {
-              from: 'cast_enums',
-              foreignField: '_id',
-              localField: 'cast',
-              as: 'cast',
-              pipeline: [
-                {
-                  $set: {
-                    photoUrl: { $concat: [env.CDN_IMAGES_BASE_URL, '/', '$key'] },
+            {
+              $lookup: {
+                from: 'cast_enums',
+                foreignField: '_id',
+                localField: 'cast',
+                as: 'cast',
+                pipeline: [
+                  {
+                    $set: {
+                      photoUrl: { $concat: [env.CDN_IMAGES_BASE_URL, '/', '$key'] },
+                    },
                   },
-                },
-                { $unset: ['key', '__v', 'bucket'] },
-              ],
+                  { $unset: ['key', '__v', 'bucket'] },
+                ],
+              },
             },
-          },
-        ]
+          ]
         : []),
     ])
 
@@ -714,10 +746,7 @@ export class VideoRepo {
             ? {
                 $cond: [
                   {
-                    $eq: [
-                      { $toLower: { $ifNull: ['$artistName', ''] } },
-                      normalizedArtist,
-                    ],
+                    $eq: [{ $toLower: { $ifNull: ['$artistName', ''] } }, normalizedArtist],
                   },
                   1,
                   0,
@@ -786,10 +815,7 @@ export class VideoRepo {
         {
           $match: {
             featured: true,
-            $or: [
-              { feat_expiry: { $exists: false } },
-              { feat_expiry: { $gt: now } },
-            ],
+            $or: [{ feat_expiry: { $exists: false } }, { feat_expiry: { $gt: now } }],
           },
         },
         {
@@ -812,14 +838,14 @@ export class VideoRepo {
       prevStages: [
         {
           $match: {
-            _id: {$in: ids},
-            ...(includeIneligible ? {} : {active: true}),
+            _id: { $in: ids },
+            ...(includeIneligible ? {} : { active: true }),
             ...(includeIneligible ? {} : this.musicVideoScope),
           },
         },
-        {$set: {topTenRank: {$add: [{$indexOfArray: [ids, '$_id']}, 1]}}},
+        { $set: { topTenRank: { $add: [{ $indexOfArray: [ids, '$_id'] }, 1] } } },
       ],
-      sortStage: {$sort: {topTenRank: 1}},
+      sortStage: { $sort: { topTenRank: 1 } },
       excludePreReleased: !includeIneligible,
       excludeExpired: !includeIneligible,
       onlyReady: !includeIneligible,
@@ -830,7 +856,7 @@ export class VideoRepo {
 
   static fetchTopTenCandidates = async () =>
     this.fetchVideoAggr({
-      prevStages: [{$match: {active: true, ...this.musicVideoScope}}],
+      prevStages: [{ $match: { active: true, ...this.musicVideoScope } }],
       sortStage: {
         $sort: {
           engagements: -1,
@@ -846,15 +872,14 @@ export class VideoRepo {
   static adminFetchFeatured = async (page = 1, limit = 50) => {
     const now = new Date()
     return await this.fetchVideoAggr({
-      prevStages: [{
-        $match: {
-          featured: true,
-          $or: [
-            { feat_expiry: { $exists: false } },
-            { feat_expiry: { $gt: now } },
-          ],
+      prevStages: [
+        {
+          $match: {
+            featured: true,
+            $or: [{ feat_expiry: { $exists: false } }, { feat_expiry: { $gt: now } }],
+          },
         },
-      }],
+      ],
       sortStage: { $sort: { feat_expiry: -1, _id: -1 } },
       excludePreReleased: false,
       excludeExpired: false,
@@ -882,17 +907,19 @@ export class VideoRepo {
   }
   static fetchRandom = (limit = 3) => {
     return this.fetchVideoAggr({
-      prevStages: [
-        { $match: this.musicVideoScope },
-        { $sample: { size: limit * 2 } },
-      ],
+      prevStages: [{ $match: this.musicVideoScope }, { $sample: { size: limit * 2 } }],
       // sortStage: { $sort: { engagements: -1 } },
       page: 1,
       limit,
     })
   }
 
-  static fetchByCategAndCast = async ({ catId, genreId, page, limit }: FetchByCategAndCastParams) => {
+  static fetchByCategAndCast = async ({
+    catId,
+    genreId,
+    page,
+    limit,
+  }: FetchByCategAndCastParams) => {
     const musicVideoScope = await this.categoryMusicVideoScope(catId)
     return this.fetchVideoAggr({
       prevStages: [
@@ -926,13 +953,11 @@ export class VideoRepo {
       // `upcoming` is an editorial marker. A title must automatically rejoin
       // the catalogue once its release instant passes even if that marker has
       // not yet been cleared by an admin.
-      $or: [
-        { upcoming: { $ne: true } },
-        { releaseDate: { $lte: new Date() } },
-      ],
+      $or: [{ upcoming: { $ne: true } }, { releaseDate: { $lte: new Date() } }],
     }
     match.type = type ?? { $ne: 'music-video' }
-    if (search) match.title = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
+    if (search)
+      match.title = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
     if (genreId) match.genre = toObjectId(genreId)
     if (categoryId) match.category = toObjectId(categoryId)
     if (access === 'original') match.isReeplayOriginal = true

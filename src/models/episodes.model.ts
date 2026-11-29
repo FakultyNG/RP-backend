@@ -27,6 +27,11 @@ const schema = new Schema(
 
     description: String,
 
+    recapStartSeconds: { type: Number, min: 0 },
+    recapEndSeconds: { type: Number, min: 0 },
+    introStartSeconds: { type: Number, min: 0 },
+    introEndSeconds: { type: Number, min: 0 },
+
     trailerLink: {
       type: String,
     },
@@ -99,6 +104,23 @@ schema.pre('validate', function (next) {
 
   if (!!this.videoLink === !!this.videoUpload) {
     throw new OperationalError('provide either a videoLink or a videoUpload', 400)
+  }
+  next()
+})
+
+schema.pre('validate', function (next) {
+  const ranges = [
+    ['recap', this.recapStartSeconds, this.recapEndSeconds],
+    ['intro', this.introStartSeconds, this.introEndSeconds],
+  ] as const
+
+  for (const [label, start, end] of ranges) {
+    if ((start == null) !== (end == null)) {
+      throw new OperationalError(`${label} start and end must be provided together`, 400)
+    }
+    if (start != null && end != null && end <= start) {
+      throw new OperationalError(`${label} end must be later than its start`, 400)
+    }
   }
   next()
 })

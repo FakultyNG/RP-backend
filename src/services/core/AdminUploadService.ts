@@ -330,6 +330,10 @@ export class AdminUploadService {
     if (data.title !== undefined) episode.title = data.title
     if (data.description !== undefined) episode.description = data.description
     if (data.draft !== undefined) episode.draft = data.draft
+    if (data.recapStartSeconds !== undefined) episode.recapStartSeconds = data.recapStartSeconds ?? undefined
+    if (data.recapEndSeconds !== undefined) episode.recapEndSeconds = data.recapEndSeconds ?? undefined
+    if (data.introStartSeconds !== undefined) episode.introStartSeconds = data.introStartSeconds ?? undefined
+    if (data.introEndSeconds !== undefined) episode.introEndSeconds = data.introEndSeconds ?? undefined
 
     if (data.video || data.videoUploadId || data.videoLink) {
       if (episode.videoUpload) replacedUploads.push(episode.videoUpload)
@@ -448,6 +452,10 @@ export class AdminUploadService {
       season: seasonId,
       admin: adminId,
       draft: Boolean(data.draft),
+      recapStartSeconds: data.recapStartSeconds,
+      recapEndSeconds: data.recapEndSeconds,
+      introStartSeconds: data.introStartSeconds,
+      introEndSeconds: data.introEndSeconds,
     })
 
     if (data.trailer || data.trailerUploadId) {
@@ -961,6 +969,10 @@ type EpisodeReqData = {
   videoUploadId?: string
   trailerUploadId?: string
   draft?: boolean
+  recapStartSeconds?: number | null
+  recapEndSeconds?: number | null
+  introStartSeconds?: number | null
+  introEndSeconds?: number | null
 }
 
 export type AllVideoTypes = Video['type']
