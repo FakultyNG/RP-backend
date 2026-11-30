@@ -9,7 +9,12 @@ superAdminPlatformSettingsRouter
   .route('/guest-access')
   .get(PlatformSettingsController.getGuestAccess)
   .put(
-    requestValidator({ body: Joi.object({ enabled: Joi.boolean().required() }) }),
+    requestValidator({
+      body: Joi.object({
+        homeEnabled: Joi.boolean(),
+        libraryEnabled: Joi.boolean(),
+      }).or('homeEnabled', 'libraryEnabled'),
+    }),
     PlatformSettingsController.setGuestAccess,
   )
 
@@ -19,4 +24,12 @@ superAdminPlatformSettingsRouter
   .put(
     requestValidator({ body: Joi.object({ enabled: Joi.boolean().required() }) }),
     PlatformSettingsController.setLiveAccess,
+  )
+
+superAdminPlatformSettingsRouter
+  .route('/card-details')
+  .get(PlatformSettingsController.getCardDetailsVisibility)
+  .put(
+    requestValidator({ body: Joi.object({ enabled: Joi.boolean().required() }) }),
+    PlatformSettingsController.setCardDetailsVisibility,
   )

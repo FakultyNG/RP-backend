@@ -46,6 +46,22 @@ export class PlatformSettingsController {
     })
   })
 
+  static getCardDetailsVisibility = Catch.async(async (_, res) => {
+    sendResponse({
+      res,
+      data: await PlatformSettingsService.getCardDetailsVisibility(),
+      message: 'Card title and details visibility fetched',
+    })
+  })
+
+  static setCardDetailsVisibility = Catch.async(async ({ body }, res) => {
+    sendResponse({
+      res,
+      data: await PlatformSettingsService.setCardDetailsVisibility(body),
+      message: 'Card title and details visibility updated',
+    })
+  })
+
   static requireLiveAccess = Catch.async(async (_, __, next) => {
     const { enabled } = await PlatformSettingsService.getLiveAccess()
     if (!enabled) throw new OperationalError('Live is currently unavailable', 404)

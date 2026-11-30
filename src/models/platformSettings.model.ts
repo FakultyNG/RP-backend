@@ -18,6 +18,16 @@ const schema = new Schema(
       default: true,
       required: true,
     },
+    showHomeCardDetailsEnabled: {
+      type: Boolean,
+      default: true,
+      required: true,
+    },
+    showLibraryCardDetailsEnabled: {
+      type: Boolean,
+      default: true,
+      required: true,
+    },
     liveUpdatedBy: {
       type: Schema.Types.ObjectId,
       ref: 'users',

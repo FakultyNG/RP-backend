@@ -91,6 +91,47 @@ export class PlatformSettingsService {
     return this.getLiveAccessForAdmin()
   }
 
+  static getCardDetailsVisibility = async () => {
+    const settings = await PlatformSettingsModel.findOneAndUpdate(
+      { key: 'global' },
+      {
+        $setOnInsert: {
+          showHomeCardDetailsEnabled: true,
+          showLibraryCardDetailsEnabled: true,
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    )
+
+    return {
+      homeEnabled: settings.showHomeCardDetailsEnabled !== false,
+      libraryEnabled: settings.showLibraryCardDetailsEnabled !== false,
+    }
+  }
+
+  static setCardDetailsVisibility = async (updates: {
+    homeEnabled?: boolean
+    libraryEnabled?: boolean
+  }) => {
+    const changes: Record<string, boolean> = {}
+    if (updates.homeEnabled !== undefined) {
+      changes.showHomeCardDetailsEnabled = updates.homeEnabled
+    }
+    if (updates.libraryEnabled !== undefined) {
+      changes.showLibraryCardDetailsEnabled = updates.libraryEnabled
+    }
+    const settings = await PlatformSettingsModel.findOneAndUpdate(
+      { key: 'global' },
+      { $set: changes },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    )
+
+    return {
+      homeEnabled: settings.showHomeCardDetailsEnabled !== false,
+      libraryEnabled: settings.showLibraryCardDetailsEnabled !== false,
+    }
+  }
+
   private static getGiftCardAuthorizationCodeHash = async () => {
     let settings = await PlatformSettingsModel.findOneAndUpdate(
       { key: 'global' },

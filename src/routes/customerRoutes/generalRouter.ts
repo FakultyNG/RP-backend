@@ -6,6 +6,7 @@ export const router = Router()
 
 router.get('/guest-access', PlatformSettingsController.getGuestAccess)
 router.get('/live-access', PlatformSettingsController.getLiveAccess)
+router.get('/card-details', PlatformSettingsController.getCardDetailsVisibility)
 router.get('/validate-token', OnboardingController.authTokenValidity)
 router.get('/validate-reftoken', OnboardingController.refTokenValidity)
 router.get('/renew-accesstoken', OnboardingController.refreshAccessToken)
