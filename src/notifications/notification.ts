@@ -160,6 +160,13 @@ export class Notification {
     }
   }
 
+  static getUserTokens = async (
+    userIds: Array<string | mongoose.Types.ObjectId>,
+  ): Promise<string[]> => {
+    if (userIds.length === 0) return []
+    return UserDeviceModel.distinct('device_token', { user_id: { $in: userIds } })
+  }
+
   static getEligibleDeviceTokens = async (audience: NotificationAudience = 'all') => {
     const settingsFilter: Record<string, unknown> = { allow_notifications: true }
     if (audience !== 'all') settingsFilter[audience] = true
@@ -173,7 +180,15 @@ export class Notification {
     payload: NotificationPayload,
   ): Promise<PushDeliveryResult> => {
     const tokens = await this.getEligibleDeviceTokens(audience)
-    if (tokens.length === 0) {
+    return this.sendTokensPushNotification(tokens, payload)
+  }
+
+  static sendTokensPushNotification = async (
+    tokens: string[],
+    payload: NotificationPayload,
+  ): Promise<PushDeliveryResult> => {
+    const uniqueTokens = [...new Set(tokens.filter(Boolean))]
+    if (uniqueTokens.length === 0) {
       return { targetedDevices: 0, sent: 0, failed: 0, removedInvalidTokens: 0 }
     }
 
@@ -182,8 +197,8 @@ export class Notification {
     let failed = 0
     const message = this._makeBaseFirebaseMessage(payload)
 
-    for (let offset = 0; offset < tokens.length; offset += 500) {
-      const batchTokens = tokens.slice(offset, offset + 500)
+    for (let offset = 0; offset < uniqueTokens.length; offset += 500) {
+      const batchTokens = uniqueTokens.slice(offset, offset + 500)
       const response = await admin.messaging().sendEachForMulticast({
         ...message,
         tokens: batchTokens,
@@ -206,7 +221,7 @@ export class Notification {
     }
 
     return {
-      targetedDevices: tokens.length,
+      targetedDevices: uniqueTokens.length,
       sent,
       failed,
       removedInvalidTokens: invalidTokens.length,

@@ -147,6 +147,14 @@ const schema = new Schema(
       default: false,
     },
 
+    availabilityNotificationSentAt: Date,
+    availabilityNotificationProcessingAt: Date,
+    availabilityNotificationAttemptCount: {
+      type: Number,
+      default: 0,
+    },
+    availabilityNotificationLastError: String,
+
     // TODO: Offload to a different collection
     upcomingSubscribers: {
       type: [
@@ -238,6 +246,10 @@ schema.index({ engagements: -1 })
 schema.index({ featured: 1, featuredSource: 1, feat_expiry: 1 })
 schema.index({ isVideoReady: 1, isTrailerReady: 1 }, { name: '_videosReady' })
 schema.index({ expiryDate: 1, upcoming: 1 }, { name: '_upcoming' })
+schema.index(
+  { upcoming: 1, releaseDate: 1, availabilityNotificationSentAt: 1 },
+  { name: '_dueAvailabilityNotification' },
+)
 schema.index({ type: 1, title: 1 }, { unique: true, name: '_uniqueTitlePerType' })
 
 export const VideoModel = model('videos', schema)

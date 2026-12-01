@@ -23,8 +23,17 @@ import { CampaignReportService } from '../services/core/CampaignReportService'
 import { ContentLifecycleNotificationService } from '../services/core/ContentLifecycleNotificationService'
 import { PlatformSettingsService } from '../services/core/PlatformSettingsService'
 import { MultipartUploadService } from '../services/core/MultipartUploadService'
+import { ContentAvailabilityReminderService } from '../services/core/ContentAvailabilityReminderService'
 
 export class CronTaskHandlers {
+  static sendDueVodAvailabilityReminders = async () => {
+    try {
+      await ContentAvailabilityReminderService.processDueVods()
+    } catch (error: any) {
+      console.error('Cron Error: VOD availability reminders', error?.message ?? error)
+    }
+  }
+
   static cleanupAbandonedMultipartUploads = async () => {
     try {
       await MultipartUploadService.cleanupAbandoned()

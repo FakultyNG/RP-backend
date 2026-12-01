@@ -114,9 +114,8 @@ export class UpcomingService {
         throw new OperationalError('No subscription found', 404)
       }
 
-      Notification.withUserTokens(currentUser._id, tokens => {
-        Notification.unsubscribeFromTopic(firebaseTopic, tokens)
-      })
+      const tokens = await Notification.getUserTokens([currentUser._id])
+      if (tokens.length > 0) await Notification.unsubscribeFromTopic(firebaseTopic, tokens)
       return
     }
 
@@ -136,9 +135,8 @@ export class UpcomingService {
         contentType: subContentType,
       })
 
-      Notification.withUserTokens(currentUser._id, tokens => {
-        Notification.subscribeToTopic(firebaseTopic, tokens)
-      })
+      const tokens = await Notification.getUserTokens([currentUser._id])
+      if (tokens.length > 0) await Notification.subscribeToTopic(firebaseTopic, tokens)
     } catch (e: any) {
       if (e.code === 11000) {
         throw new OperationalError('Already Subscribed', 400)

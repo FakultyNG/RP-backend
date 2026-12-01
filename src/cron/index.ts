@@ -12,6 +12,7 @@ export class CronTasks {
     schedule('0 * * * *', CronTaskHandlers.handle24HourLiveEventPushReminder),
     schedule('0 * * * *', CronTaskHandlers.handleOneHourLiveEventPushReminder),
     schedule('*/2 * * * *', CronTaskHandlers.handle10MinutesLiveEventPushReminder),
+    schedule('* * * * *', CronTaskHandlers.sendDueVodAvailabilityReminders),
   ]
 
   start() {
