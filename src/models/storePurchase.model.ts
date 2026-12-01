@@ -3,6 +3,7 @@ import { HydratedDocumentFromSchema, InferSchemaType, Schema, model } from 'mong
 const schema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'users', required: true, index: true },
+    purchaseIntentId: { type: Schema.Types.ObjectId, ref: 'store_purchase_intents' },
     videoId: { type: Schema.Types.ObjectId, ref: 'videos', required: true },
     seasonId: { type: Schema.Types.ObjectId, ref: 'seasons', default: null },
     provider: { type: String, enum: ['apple', 'google'], required: true },

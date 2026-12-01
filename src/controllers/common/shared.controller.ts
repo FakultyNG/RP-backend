@@ -595,6 +595,14 @@ export class SharedController extends UploadMediaUtils {
     sendResponse({ res, data })
   })
 
+  static createStorePurchaseIntent = Catch.async(async (req, res) => {
+    const data = await StorePurchaseService.createPurchaseIntent({
+      currentUser: GetDefined.loggedInUser(req.user),
+      ...req.body,
+    })
+    sendResponse({ res, data, statusCode: 201 })
+  })
+
   static verifyStorePurchase = Catch.async(async (req, res) => {
     const data = await StorePurchaseService.verifyAndGrant({
       currentUser: GetDefined.loggedInUser(req.user),

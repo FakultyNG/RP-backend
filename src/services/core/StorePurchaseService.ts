@@ -4,6 +4,7 @@ import { GoogleAuth, OAuth2Client } from 'google-auth-library'
 import env from '../../env'
 import { ContentEntitlementModel } from '../../models/contentEntitlement.model'
 import { SeasonModel } from '../../models/seasons.model'
+import { StorePurchaseIntentModel } from '../../models/storePurchaseIntent.model'
 import { StorePurchaseModel } from '../../models/storePurchase.model'
 import { VideoModel } from '../../models/videos.model'
 import { LoggedInUser, StringOrObjectId } from '../../types'
@@ -16,10 +17,12 @@ type PurchaseTarget = 'movie' | 'season'
 interface StorePurchaseInput {
   currentUser: LoggedInUser
   provider: StoreProvider
+  intentId?: string
+  legacyPurchase?: boolean
   productId: string
   transactionId?: string
   purchaseToken?: string
-  videoId: string
+  videoId?: string
   seasonId?: string
 }
 
@@ -40,6 +43,8 @@ const addAccessDays = (date: Date) => {
   next.setUTCDate(next.getUTCDate() + env.CONTENT_ACCESS_DAYS)
   return next
 }
+
+const PURCHASE_INTENT_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000
 
 const accountHash = (userId: StringOrObjectId) =>
   crypto.createHash('sha256').update(userId.toString()).digest('hex')
@@ -121,6 +126,41 @@ export class StorePurchaseService {
             google: accountHash(currentUser._id),
           }
         : null,
+    }
+  }
+
+  static createPurchaseIntent = async ({
+    currentUser,
+    provider,
+    videoId,
+    seasonId,
+  }: {
+    currentUser: LoggedInUser
+    provider: 'google'
+    videoId: string
+    seasonId?: string
+  }) => {
+    denyGuestUser(currentUser)
+    const { video, season, target } = await this.resolveTarget(videoId, seasonId)
+    const productId = this.productId(provider, target)
+    const expiresAt = new Date(Date.now() + PURCHASE_INTENT_LIFETIME_MS)
+    const intent = await StorePurchaseIntentModel.create({
+      userId: currentUser._id,
+      videoId: video._id,
+      seasonId: season?._id ?? null,
+      provider,
+      target,
+      productId,
+      expiresAt,
+    })
+    return {
+      intentId: intent._id,
+      provider,
+      target,
+      productId,
+      videoId: video._id,
+      seasonId: season?._id ?? null,
+      expiresAt,
     }
   }
 
@@ -245,6 +285,15 @@ export class StorePurchaseService {
     if (payload.obfuscatedExternalAccountId !== accountHash(input.currentUser._id)) {
       throw new OperationalError('Google Play purchase belongs to a different Reeplay account', 403)
     }
+    if (input.intentId) {
+      const storeIntentId = payload.obfuscatedExternalProfileId
+      if (storeIntentId && storeIntentId !== input.intentId) {
+        throw new OperationalError('Google Play purchase belongs to a different content order', 403)
+      }
+      if (!storeIntentId && !input.legacyPurchase) {
+        throw new OperationalError('Google Play purchase is missing its content order', 409)
+      }
+    }
     return {
       transactionId: payload.orderId ?? crypto.createHash('sha256').update(input.purchaseToken).digest('hex'),
       orderId: payload.orderId,
@@ -262,7 +311,7 @@ export class StorePurchaseService {
     videoId,
     seasonId,
     transaction,
-  }: StorePurchaseInput & { transaction: VerifiedStoreTransaction }) => {
+  }: StorePurchaseInput & { videoId: string; transaction: VerifiedStoreTransaction }) => {
     const now = new Date()
     const existing = await ContentEntitlementModel.findOne({
       userId: currentUser._id,
@@ -292,12 +341,40 @@ export class StorePurchaseService {
 
   static verifyAndGrant = async (input: StorePurchaseInput) => {
     denyGuestUser(input.currentUser)
-    const { target, season } = await this.resolveTarget(input.videoId, input.seasonId)
+    let purchaseIntent: any = null
+    let videoId = input.videoId
+    let seasonId = input.seasonId
+
+    if (input.intentId) {
+      purchaseIntent = await StorePurchaseIntentModel.findById(input.intentId)
+      if (!purchaseIntent || purchaseIntent.userId.toString() !== input.currentUser._id.toString()) {
+        throw new OperationalError('Purchase order was not found for this account', 404)
+      }
+      if (purchaseIntent.provider !== input.provider) {
+        throw new OperationalError('Purchase order belongs to a different store', 400)
+      }
+      if (purchaseIntent.status === 'cancelled' || purchaseIntent.expiresAt <= new Date()) {
+        throw new OperationalError('Purchase order has expired. Please try again', 409)
+      }
+      videoId = purchaseIntent.videoId.toString()
+      seasonId = purchaseIntent.seasonId?.toString()
+    }
+
+    if (!videoId) throw new OperationalError('videoId is required', 400)
+    const { target, season } = await this.resolveTarget(videoId, seasonId)
     if (input.productId !== this.productId(input.provider, target)) {
       throw new OperationalError('Incorrect store product for this content', 400)
     }
+    if (
+      purchaseIntent &&
+      (purchaseIntent.productId !== input.productId || purchaseIntent.target !== target)
+    ) {
+      throw new OperationalError('Purchase order details do not match this content', 403)
+    }
     const transaction =
-      input.provider === 'apple' ? await this.verifyApple(input) : await this.verifyGoogle(input)
+      input.provider === 'apple'
+        ? await this.verifyApple({ ...input, videoId, seasonId })
+        : await this.verifyGoogle({ ...input, videoId, seasonId })
 
     const existingPurchase = await StorePurchaseModel.findOne({
       provider: input.provider,
@@ -307,17 +384,33 @@ export class StorePurchaseService {
       if (existingPurchase.userId.toString() !== input.currentUser._id.toString()) {
         throw new OperationalError('This store transaction has already been claimed', 409)
       }
+      const sameVideo = existingPurchase.videoId.toString() === videoId
+      const existingSeasonId = existingPurchase.seasonId?.toString()
+      const sameSeason = (existingSeasonId ?? null) === (season?._id.toString() ?? null)
+      if (!sameVideo || !sameSeason) {
+        throw new OperationalError('This store transaction is already linked to another title', 409)
+      }
       const entitlement = await ContentEntitlementModel.findOne({
         userId: input.currentUser._id,
-        videoId: input.videoId,
+        videoId,
         seasonId: season?._id ?? null,
       })
+      if (!entitlement) {
+        throw new OperationalError('The existing purchase entitlement could not be restored', 409)
+      }
+      if (purchaseIntent && purchaseIntent.status !== 'verified') {
+        purchaseIntent.status = 'verified'
+        purchaseIntent.transactionId = transaction.transactionId
+        purchaseIntent.verifiedAt = new Date()
+        await purchaseIntent.save()
+      }
       return { entitlement, duplicate: true }
     }
 
     const purchase = await StorePurchaseModel.create({
       userId: input.currentUser._id,
-      videoId: input.videoId,
+      purchaseIntentId: purchaseIntent?._id,
+      videoId,
       seasonId: season?._id ?? null,
       provider: input.provider,
       transactionId: transaction.transactionId,
@@ -337,12 +430,19 @@ export class StorePurchaseService {
     try {
       const entitlement = await this.grantEntitlement({
         ...input,
+        videoId,
         seasonId: season?._id.toString(),
         transaction,
       })
       purchase.status = 'verified'
       purchase.verifiedAt = new Date()
       await purchase.save()
+      if (purchaseIntent) {
+        purchaseIntent.status = 'verified'
+        purchaseIntent.transactionId = transaction.transactionId
+        purchaseIntent.verifiedAt = new Date()
+        await purchaseIntent.save()
+      }
       return { entitlement, duplicate: false }
     } catch (error) {
       await StorePurchaseModel.deleteOne({ _id: purchase._id, status: 'processing' })

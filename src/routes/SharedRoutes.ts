@@ -5,6 +5,7 @@ import { requestValidator } from '../middlewares/requestValidator'
 
 import {
   authorizePaymentSchema,
+  createStorePurchaseIntentSchema,
   initiatePaymentSchema,
   updateUserProfileSchema,
   verifyStorePurchaseSchema,
@@ -100,6 +101,11 @@ export class SharedRoutes {
     this._router.get('/payment-details', SharedController.fetchPaymentDetails)
     this._router.get('/content-costs', SharedController.checkContentCosts)
     this._router.get('/store-products/:videoId', SharedController.getStoreProducts)
+    this._router.post(
+      '/store-purchases/intents',
+      requestValidator(createStorePurchaseIntentSchema),
+      SharedController.createStorePurchaseIntent,
+    )
     this._router.post(
       '/store-purchases/verify',
       requestValidator(verifyStorePurchaseSchema),

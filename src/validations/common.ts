@@ -121,6 +121,8 @@ export const authorizePaymentSchema = {
 export const verifyStorePurchaseSchema = {
   body: Joi.object({
     provider: STRING_SCHEMA.valid('apple', 'google').required(),
+    intentId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
+    legacyPurchase: Joi.boolean().strict().optional(),
     productId: STRING_SCHEMA.required(),
     transactionId: STRING_SCHEMA.when('provider', {
       is: 'apple',
@@ -132,6 +134,18 @@ export const verifyStorePurchaseSchema = {
       then: STRING_SCHEMA.required(),
       otherwise: STRING_SCHEMA.optional(),
     }),
+    videoId: MONGO_DB_OBJECT_ID_SCHEMA.when('intentId', {
+      is: Joi.exist(),
+      then: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
+      otherwise: MONGO_DB_OBJECT_ID_SCHEMA.required(),
+    }),
+    seasonId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
+  }),
+}
+
+export const createStorePurchaseIntentSchema = {
+  body: Joi.object({
+    provider: STRING_SCHEMA.valid('google').required(),
     videoId: MONGO_DB_OBJECT_ID_SCHEMA.required(),
     seasonId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
   }),
