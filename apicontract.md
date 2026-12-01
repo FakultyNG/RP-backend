@@ -85,7 +85,7 @@ The OpenAPI document contains reusable schemas for authentication, onboarding, p
 | GET | `/api/v1/customers/shared/vods/similar-by-cast/:castId` | `customerAuth` | Fetch similar VODs by cast |
 | GET | `/api/v1/customers/shared/vods/seasons/:vidId` | `customerAuth` | Fetch seasons and episodes |
 | GET | `/api/v1/customers/shared/vods/similar-by-genre/:genreId` | `customerAuth` | Fetch similar VODs by genre |
-| GET | `/api/v1/customers/shared/vods/video-source/:videoId/:type` | `customerAuth` | Fetch a video source |
+| GET | `/api/v1/customers/shared/vods/video-source/:videoId/:type` | `customerAuth` | Fetch a fresh VOD, trailer, or episode playback source |
 | GET | `/api/v1/customers/shared/vods/vod-meta/:vodId` | `customerAuth` | Fetch VOD metadata |
 | GET | `/api/v1/customers/shared/vods/default-library` | `customerAuth` | Fetch default VOD library |
 | GET | `/api/v1/customers/shared/vods/categ-and-genre/:genreId/:catId` | `customerAuth` | Fetch VODs by category and genre |
@@ -242,7 +242,7 @@ The OpenAPI document contains reusable schemas for authentication, onboarding, p
 | GET | `/api/v1/superadmin/shared/vods/similar-by-cast/:castId` | `superadminAuth` | Fetch similar VODs by cast |
 | GET | `/api/v1/superadmin/shared/vods/seasons/:vidId` | `superadminAuth` | Fetch seasons and episodes |
 | GET | `/api/v1/superadmin/shared/vods/similar-by-genre/:genreId` | `superadminAuth` | Fetch similar VODs by genre |
-| GET | `/api/v1/superadmin/shared/vods/video-source/:videoId/:type` | `superadminAuth` | Fetch a video source |
+| GET | `/api/v1/superadmin/shared/vods/video-source/:videoId/:type` | `superadminAuth` | Fetch a fresh VOD, trailer, or episode playback source |
 | GET | `/api/v1/superadmin/shared/vods/vod-meta/:vodId` | `superadminAuth` | Fetch VOD metadata |
 | GET | `/api/v1/superadmin/shared/vods/default-library` | `superadminAuth` | Fetch default VOD library |
 | GET | `/api/v1/superadmin/shared/vods/categ-and-genre/:genreId/:catId` | `superadminAuth` | Fetch VODs by category and genre |

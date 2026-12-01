@@ -28,7 +28,7 @@ const customerShared = [
   ['GET', '/shared/vods/similar-by-cast/:castId', 'Fetch similar VODs by cast'],
   ['GET', '/shared/vods/seasons/:vidId', 'Fetch seasons and episodes'],
   ['GET', '/shared/vods/similar-by-genre/:genreId', 'Fetch similar VODs by genre'],
-  ['GET', '/shared/vods/video-source/:videoId/:type', 'Fetch a video source'],
+  ['GET', '/shared/vods/video-source/:videoId/:type', 'Fetch a fresh VOD, trailer, or episode playback source'],
   ['GET', '/shared/vods/vod-meta/:vodId', 'Fetch VOD metadata'],
   ['GET', '/shared/vods/default-library', 'Fetch default VOD library'],
   ['GET', '/shared/vods/categ-and-genre/:genreId/:catId', 'Fetch VODs by category and genre'],
@@ -352,7 +352,7 @@ const lines = [
   '# Reeplay API contract', '',
   '> Generated from the active TypeScript backend routes. Do not edit copied versions by hand; update `scripts/generate-api-docs.mjs` and run `npm run docs:generate`.', '',
   '## Environments', '',
-  `- Railway: \`${productionUrl}\``, '- Local: `http://localhost:3000`', '- API prefix: `/api/v1`',
+  `- Production API: \`${productionUrl}\``, '- Local: `http://localhost:3000`', '- API prefix: `/api/v1`',
   '- Interactive docs: `/api-docs`', '- Machine-readable OpenAPI: `/openapi.json`', '',
   '## Authentication', '',
   '| Surface | Header | Value |', '| --- | --- | --- |',
@@ -377,7 +377,7 @@ lines.push('## Known contract notes', '',
   '- Merchant gift-card routes place email/password values in URL path segments. This is legacy behavior and should be replaced before production because URLs may be logged.',
   '- `GET /superadmin/media/read-photo` and `GET /superadmin/media/read-subtitle` currently validate a JSON body. Some clients/proxies do not reliably send GET bodies; migrate these values to query parameters in a versioned change.',
   '- The inactive `customerRoutes/notificationsRouter.ts` is not mounted and is therefore excluded.',
-  '- Webhook signature requirements are provider-specific and enforced by controller logic where implemented.', '')
+  '- Webhook signature requirements are provider-specific and enforced by controller logic where implemented.')
 
 const root = process.cwd()
 fs.mkdirSync(path.join(root,'docs'),{recursive:true})

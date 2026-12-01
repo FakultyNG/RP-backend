@@ -24,7 +24,6 @@ import { MovieMediaSourcesUtils } from '../../utils/MovieMediaSourcesUtils'
 import { QueryParamsFeatures, guranteeNumericResult } from '../../utils/QueryParamsFeatures'
 import { VideoQuality, VidUploadUtils } from '../../utils/VideoUploadUtils'
 import { getPromiseAllFulfilledResults } from '../../utils/promises'
-import { VideoUploadRepo } from '../../repositories/VideoUploadRepo'
 import { LikeModel } from '../../models/likes.model'
 import {
   assertGuestCanView,
@@ -430,6 +429,63 @@ export class SharedController extends UploadMediaUtils {
   static fetchVideoSource = Catch.async(async (req, res) => {
     const user = GetDefined.loggedInUser(req.user)
 
+    if (req.params.type === 'episode') {
+      const [episodeResult, videoQualityResult] = await Promise.allSettled([
+        EpisodeModel.findById(req.params.videoId).select(
+          'season videoLink videoUpload isVideoReady draft',
+        ),
+        isGuestUser(user)
+          ? Promise.resolve<VideoQuality>('480p')
+          : VidUploadUtils.getUserVideoQuality(user._id.toString()),
+      ])
+
+      if (episodeResult.status === 'rejected') throw episodeResult.reason
+
+      const episode = episodeResult.value
+      if (!episode || episode.draft || !episode.isVideoReady) {
+        throw new OperationalError('Episode is not ready for playback', 404)
+      }
+
+      const season = await SeasonModel.findById(episode.season).select('video')
+      const series = season ? await VideoModel.findById(season.video).select('vidClass active') : null
+      if (!season || !series || !series.active) {
+        throw new OperationalError('Series is unavailable', 404)
+      }
+
+      assertGuestCanView(user, series.vidClass)
+      if (series.vidClass !== 'free') {
+        const access = await PaymentService.checkHasValidContentPayment({
+          contentId: season._id.toString(),
+          contentType: 'season',
+          currentUserId: user._id,
+        })
+        if (!access.canView) {
+          throw new OperationalError(
+            'Successful season purchase required to watch this episode',
+            403,
+          )
+        }
+      }
+
+      const quality: VideoQuality =
+        videoQualityResult.status === 'rejected' ? '480p' : videoQualityResult.value
+      const upload = episode.videoUpload
+        ? await VideoUploadModel.findById(episode.videoUpload)
+        : null
+      const source = upload?.isTranscoded
+        ? req.query.download === 'true'
+          ? MediaAccess.getSignedVideoURL(upload.key)
+          : VidUploadUtils.getResSourceUrl(upload, quality)
+        : episode.videoLink
+
+      if (!source) {
+        throw new OperationalError('Episode source is unavailable', 422)
+      }
+
+      sendResponse({ res, data: { source } })
+      return
+    }
+
     const [videoDocumentResult, videoQualityResult] = await Promise.allSettled([
       VideoModel.findById(req.params.videoId),
       isGuestUser(user)
@@ -475,10 +531,9 @@ export class SharedController extends UploadMediaUtils {
           }
         }
 
-        const vodUploadDocument = await VideoUploadRepo.findByParentId(videoDocument._id).where(
-          'parentType',
-          'vod',
-        )
+        const vodUploadDocument = videoDocument.videoUpload
+          ? await VideoUploadModel.findById(videoDocument.videoUpload)
+          : null
 
         if (vodUploadDocument?.isTranscoded) {
           source = req.query.download === 'true'
@@ -498,10 +553,9 @@ export class SharedController extends UploadMediaUtils {
         break
 
       case 'trailer':
-        const videoUploadDocument = await VideoUploadRepo.findByParentId(videoDocument._id).where(
-          'parentType',
-          'vod-trailer',
-        )
+        const videoUploadDocument = videoDocument.trailerUpload
+          ? await VideoUploadModel.findById(videoDocument.trailerUpload)
+          : null
 
         if (videoUploadDocument?.isTranscoded) {
           source = VidUploadUtils.getResSourceUrl(videoUploadDocument, quality)
@@ -519,7 +573,7 @@ export class SharedController extends UploadMediaUtils {
         break
 
       default:
-        throw new OperationalError('Expected type to be vod or trailer', 404)
+        throw new OperationalError('Expected type to be vod, trailer or episode', 404)
     }
 
     if (source == null) {
@@ -570,6 +624,7 @@ export class SharedController extends UploadMediaUtils {
       throw new OperationalError('Download source not found', 404)
     }
 
+    let seasonId: string | undefined
     let video = upload.parentType === 'vod'
       ? await VideoModel.findById(upload.parentId)
       : null
@@ -579,6 +634,7 @@ export class SharedController extends UploadMediaUtils {
       const season = episode
         ? await SeasonModel.findById(episode.season).select('video')
         : null
+      seasonId = season?._id.toString()
       video = season ? await VideoModel.findById(season.video) : null
     }
 
@@ -587,8 +643,8 @@ export class SharedController extends UploadMediaUtils {
 
     if (video.vidClass !== 'free') {
       const access = await PaymentService.checkHasValidContentPayment({
-        contentId: video._id.toString(),
-        contentType: 'vod',
+        contentId: seasonId ?? video._id.toString(),
+        contentType: seasonId ? 'season' : 'vod',
         currentUserId: user._id,
       })
       if (!access.canView) {

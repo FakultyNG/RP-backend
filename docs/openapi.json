@@ -1793,7 +1793,7 @@
         "tags": [
           "Customer app"
         ],
-        "summary": "Fetch a video source",
+        "summary": "Fetch a fresh VOD, trailer, or episode playback source",
         "operationId": "get__api_v1_customers_shared_vods_video_source_videoId_type_",
         "parameters": [
           {
@@ -8324,7 +8324,7 @@
         "tags": [
           "Superadmin"
         ],
-        "summary": "Fetch a video source",
+        "summary": "Fetch a fresh VOD, trailer, or episode playback source",
         "operationId": "get__api_v1_superadmin_shared_vods_video_source_videoId_type_",
         "parameters": [
           {

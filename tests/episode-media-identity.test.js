@@ -33,4 +33,62 @@ describe('episode media identity', () => {
     expect(vodLookup).toContain("trailerUploadId: '$trailerUpload'")
     expect(vodLookup).not.toContain("foreignField: 'parentId'")
   })
+
+  test('mobile playback can refresh an exact episode source with season access', () => {
+    const source = fs.readFileSync(
+      path.join(
+        __dirname,
+        '..',
+        'src',
+        'controllers',
+        'common',
+        'shared.controller.ts',
+      ),
+      'utf8',
+    )
+    const videoSourceHandler = source.slice(
+      source.indexOf('static fetchVideoSource'),
+      source.indexOf('static fetchDownloadSource'),
+    )
+
+    expect(videoSourceHandler).toContain("req.params.type === 'episode'")
+    expect(videoSourceHandler).toContain('EpisodeModel.findById(req.params.videoId)')
+    expect(videoSourceHandler).toContain(
+      'VideoUploadModel.findById(episode.videoUpload)',
+    )
+    expect(videoSourceHandler).toContain("contentType: 'season'")
+    expect(videoSourceHandler).toContain('contentId: season._id.toString()')
+    expect(videoSourceHandler).toContain(
+      'VideoUploadModel.findById(videoDocument.videoUpload)',
+    )
+    expect(videoSourceHandler).toContain(
+      'VideoUploadModel.findById(videoDocument.trailerUpload)',
+    )
+    expect(videoSourceHandler).not.toContain(
+      'VideoUploadRepo.findByParentId(videoDocument._id)',
+    )
+  })
+
+  test('episode downloads use the season entitlement instead of the parent VOD', () => {
+    const source = fs.readFileSync(
+      path.join(
+        __dirname,
+        '..',
+        'src',
+        'controllers',
+        'common',
+        'shared.controller.ts',
+      ),
+      'utf8',
+    )
+    const downloadSourceHandler = source.slice(
+      source.indexOf('static fetchDownloadSource'),
+      source.indexOf('static fetchCastsByVideoId'),
+    )
+
+    expect(downloadSourceHandler).toContain('seasonId = season?._id.toString()')
+    expect(downloadSourceHandler).toContain(
+      "contentType: seasonId ? 'season' : 'vod'",
+    )
+  })
 })
