@@ -96,8 +96,8 @@ export class StorePurchaseService {
     videoId: string
     seasonId?: string
   }) => {
-    denyGuestUser(currentUser)
     const { video, season, target } = await this.resolveTarget(videoId, seasonId)
+    const canPurchase = Boolean(currentUser._id) && currentUser.role !== 'guest'
     return {
       target,
       videoId: video._id,
@@ -112,10 +112,15 @@ export class StorePurchaseService {
         apple: this.productId('apple', target),
         google: this.productId('google', target),
       },
-      accountTokens: {
-        apple: appleAccountToken(currentUser._id),
-        google: accountHash(currentUser._id),
-      },
+      // Product identifiers are safe to expose to guest sessions and are
+      // required for StoreKit/Play Billing to return the localized display
+      // price. Account tokens remain unavailable until the user signs in.
+      accountTokens: canPurchase
+        ? {
+            apple: appleAccountToken(currentUser._id),
+            google: accountHash(currentUser._id),
+          }
+        : null,
     }
   }
 
