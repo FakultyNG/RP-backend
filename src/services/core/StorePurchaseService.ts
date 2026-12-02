@@ -19,6 +19,7 @@ interface StorePurchaseInput {
   provider: StoreProvider
   intentId?: string
   legacyPurchase?: boolean
+  recovery?: boolean
   productId: string
   transactionId?: string
   purchaseToken?: string
@@ -305,6 +306,48 @@ export class StorePurchaseService {
     }
   }
 
+  /**
+   * A consumable can remain owned when Railway granted access but the app was
+   * closed before Google Play received finishTransaction/consume. Purchase
+   * intents are deliberately short-lived, so recovery must use the durable,
+   * verified purchase record rather than requiring that old intent to exist.
+   */
+  private static recoverVerifiedGooglePurchase = async (input: StorePurchaseInput) => {
+    if (input.provider !== 'google' || !input.recovery || !input.purchaseToken) return null
+
+    const purchaseTokenHash = crypto.createHash('sha256').update(input.purchaseToken).digest('hex')
+    const existingPurchase = await StorePurchaseModel.findOne({
+      provider: 'google',
+      purchaseTokenHash,
+    })
+    if (!existingPurchase) return null
+
+    // Re-check Play before authorizing the device to consume this token. The
+    // intent is intentionally omitted here because it may already have expired.
+    await this.verifyGoogle({ ...input, intentId: undefined })
+
+    if (existingPurchase.userId.toString() !== input.currentUser._id.toString()) {
+      throw new OperationalError('This store transaction has already been claimed', 409)
+    }
+    if (existingPurchase.productId !== input.productId) {
+      throw new OperationalError('Google Play product does not match', 403)
+    }
+    if (existingPurchase.status === 'revoked') {
+      throw new OperationalError('This Google Play purchase was revoked', 403)
+    }
+
+    const entitlement = await ContentEntitlementModel.findOne({
+      userId: input.currentUser._id,
+      videoId: existingPurchase.videoId,
+      seasonId: existingPurchase.seasonId ?? null,
+    })
+    if (!entitlement) {
+      throw new OperationalError('The existing purchase entitlement could not be restored', 409)
+    }
+
+    return { entitlement, duplicate: true, recovered: true }
+  }
+
   private static grantEntitlement = async ({
     currentUser,
     provider,
@@ -341,6 +384,10 @@ export class StorePurchaseService {
 
   static verifyAndGrant = async (input: StorePurchaseInput) => {
     denyGuestUser(input.currentUser)
+
+    const recoveredGooglePurchase = await this.recoverVerifiedGooglePurchase(input)
+    if (recoveredGooglePurchase) return recoveredGooglePurchase
+
     let purchaseIntent: any = null
     let videoId = input.videoId
     let seasonId = input.seasonId

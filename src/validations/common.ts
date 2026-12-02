@@ -123,6 +123,7 @@ export const verifyStorePurchaseSchema = {
     provider: STRING_SCHEMA.valid('apple', 'google').required(),
     intentId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
     legacyPurchase: Joi.boolean().strict().optional(),
+    recovery: Joi.boolean().strict().optional(),
     productId: STRING_SCHEMA.required(),
     transactionId: STRING_SCHEMA.when('provider', {
       is: 'apple',
@@ -134,10 +135,14 @@ export const verifyStorePurchaseSchema = {
       then: STRING_SCHEMA.required(),
       otherwise: STRING_SCHEMA.optional(),
     }),
-    videoId: MONGO_DB_OBJECT_ID_SCHEMA.when('intentId', {
-      is: Joi.exist(),
+    videoId: MONGO_DB_OBJECT_ID_SCHEMA.when('recovery', {
+      is: true,
       then: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
-      otherwise: MONGO_DB_OBJECT_ID_SCHEMA.required(),
+      otherwise: MONGO_DB_OBJECT_ID_SCHEMA.when('intentId', {
+        is: Joi.exist(),
+        then: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
+        otherwise: MONGO_DB_OBJECT_ID_SCHEMA.required(),
+      }),
     }),
     seasonId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
   }),
