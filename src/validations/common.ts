@@ -150,7 +150,7 @@ export const verifyStorePurchaseSchema = {
 
 export const createStorePurchaseIntentSchema = {
   body: Joi.object({
-    provider: STRING_SCHEMA.valid('google').required(),
+    provider: STRING_SCHEMA.valid('apple', 'google').required(),
     videoId: MONGO_DB_OBJECT_ID_SCHEMA.required(),
     seasonId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
   }),

@@ -30,6 +30,7 @@ interface StorePurchaseInput {
   purchaseToken?: string
   videoId?: string
   seasonId?: string
+  expectedAppleAccountToken?: string
 }
 
 type VerifiedStoreTransaction = {
@@ -136,7 +137,7 @@ export class StorePurchaseService {
     seasonId,
   }: {
     currentUser: LoggedInUser
-    provider: 'google'
+    provider: StoreProvider
     videoId: string
     seasonId?: string
   }) => {
@@ -144,6 +145,7 @@ export class StorePurchaseService {
     const { video, season, target } = await this.resolveTarget(videoId, seasonId)
     const productId = this.productId(provider, target)
     const expiresAt = new Date(Date.now() + PURCHASE_INTENT_LIFETIME_MS)
+    const accountToken = provider === 'apple' ? crypto.randomUUID() : undefined
     const intent = await StorePurchaseIntentModel.create({
       userId: currentUser._id,
       videoId: video._id,
@@ -151,6 +153,7 @@ export class StorePurchaseService {
       provider,
       target,
       productId,
+      accountToken,
       expiresAt,
     })
     return {
@@ -158,6 +161,7 @@ export class StorePurchaseService {
       provider,
       target,
       productId,
+      accountToken,
       videoId: video._id,
       seasonId: season?._id ?? null,
       expiresAt,
@@ -182,8 +186,48 @@ export class StorePurchaseService {
     input: StorePurchaseInput,
   ): Promise<VerifiedStoreTransaction> => {
     if (!input.transactionId) throw new OperationalError('Apple transactionId is required', 400)
-    let result: { signedTransactionInfo?: string } | undefined
+    let signedTransactionInfo = input.purchaseToken
     let environment: Environment | undefined
+
+    // react-native-iap v14 supplies Apple's signed StoreKit 2 transaction as
+    // purchaseToken. Verify that JWS directly so a completed device purchase
+    // does not depend on App Store Server API key availability. Older app
+    // builds that send only a transaction ID retain the server API fallback.
+    if (signedTransactionInfo) {
+      for (const candidate of [Environment.SANDBOX, Environment.PRODUCTION]) {
+        try {
+          const payload = await verifyAppleSignedTransaction(signedTransactionInfo, candidate)
+          environment = candidate
+          if (payload.productId !== input.productId || payload.transactionId !== input.transactionId) {
+            throw new OperationalError('Apple purchase details do not match', 403)
+          }
+          if (payload.revocationDate) throw new OperationalError('Apple purchase was refunded', 403)
+          const expectedAccountToken =
+            input.expectedAppleAccountToken ?? appleAccountToken(input.currentUser._id)
+          if (payload.appAccountToken !== expectedAccountToken) {
+            throw new OperationalError('Apple purchase belongs to a different Reeplay order', 403)
+          }
+          if (!payload.purchaseDate) {
+            throw new OperationalError('Apple returned incomplete transaction information', 502)
+          }
+          return {
+            transactionId: payload.transactionId,
+            productId: payload.productId,
+            purchasedAt: new Date(payload.purchaseDate),
+            environment: payload.environment,
+            storefront: payload.storefront,
+            price: typeof payload.price === 'number' ? payload.price / 1000 : undefined,
+            currency: payload.currency,
+            raw: payload as Record<string, unknown>,
+          }
+        } catch (error) {
+          if (error instanceof OperationalError && error.statusCode !== 400) throw error
+        }
+      }
+      throw new OperationalError('Apple transaction signature could not be verified', 400)
+    }
+
+    let result: { signedTransactionInfo?: string } | undefined
     for (const candidate of [Environment.PRODUCTION, Environment.SANDBOX]) {
       try {
         result = await this.appleApiClient(candidate).getTransactionInfo(input.transactionId)
@@ -198,19 +242,19 @@ export class StorePurchaseService {
         throw new OperationalError('Apple could not verify this purchase', 400)
       }
     }
-    if (!result || !environment) {
+    if (!result?.signedTransactionInfo || !environment) {
       throw new OperationalError('Apple could not verify this purchase', 400)
     }
-    if (!result.signedTransactionInfo) {
-      throw new OperationalError('Apple returned no transaction information', 502)
-    }
-    const payload = await verifyAppleSignedTransaction(result.signedTransactionInfo, environment)
+    signedTransactionInfo = result.signedTransactionInfo
+    const payload = await verifyAppleSignedTransaction(signedTransactionInfo, environment)
     if (payload.productId !== input.productId || payload.transactionId !== input.transactionId) {
       throw new OperationalError('Apple purchase details do not match', 403)
     }
     if (payload.revocationDate) throw new OperationalError('Apple purchase was refunded', 403)
-    if (payload.appAccountToken !== appleAccountToken(input.currentUser._id)) {
-      throw new OperationalError('Apple purchase belongs to a different Reeplay account', 403)
+    const expectedAccountToken =
+      input.expectedAppleAccountToken ?? appleAccountToken(input.currentUser._id)
+    if (payload.appAccountToken !== expectedAccountToken) {
+      throw new OperationalError('Apple purchase belongs to a different Reeplay order', 403)
     }
     if (!payload.transactionId || !payload.productId || !payload.purchaseDate) {
       throw new OperationalError('Apple returned incomplete transaction information', 502)
@@ -420,7 +464,13 @@ export class StorePurchaseService {
     }
     const transaction =
       input.provider === 'apple'
-        ? await this.verifyApple({ ...input, videoId, seasonId })
+        ? await this.verifyApple({
+            ...input,
+            videoId,
+            seasonId,
+            expectedAppleAccountToken:
+              purchaseIntent?.accountToken ?? appleAccountToken(input.currentUser._id),
+          })
         : await this.verifyGoogle({ ...input, videoId, seasonId })
 
     const existingPurchase = await StorePurchaseModel.findOne({

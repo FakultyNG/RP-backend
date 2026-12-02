@@ -6,6 +6,7 @@ const mockPurchaseFindOne = jest.fn()
 const mockEntitlementFindOne = jest.fn()
 const mockVideoFindById = jest.fn()
 const mockGetAccessToken = jest.fn()
+const mockVerifyAppleSignedTransaction = jest.fn()
 
 const mockEnv = {
   CONTENT_ACCESS_DAYS: 30,
@@ -54,6 +55,11 @@ jest.mock('google-auth-library', () => ({
   OAuth2Client: jest.fn(),
 }))
 
+jest.mock('../build/src/services/core/AppleSignedDataVerifier', () => ({
+  verifyAppleSignedNotification: jest.fn(),
+  verifyAppleSignedTransaction: mockVerifyAppleSignedTransaction,
+}))
+
 const { StorePurchaseService } = require('../build/src/services/core/StorePurchaseService')
 
 const currentUser = { _id: 'user-1', role: 'customer' }
@@ -70,7 +76,7 @@ const mockVideo = () => {
   })
 }
 
-describe('Google Play content-bound purchase intents', () => {
+describe('content-bound store purchase intents', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockVideo()
@@ -109,6 +115,82 @@ describe('Google Play content-bound purchase intents', () => {
         target: 'movie',
         productId: 'reeplay_movie_google',
       }),
+    )
+  })
+
+  test('creates a title-specific Apple account token for StoreKit recovery', async () => {
+    mockIntentCreate.mockImplementation(async input => ({
+      ...input,
+      _id: { toString: () => 'intent-apple-1' },
+    }))
+
+    const result = await StorePurchaseService.createPurchaseIntent({
+      currentUser,
+      provider: 'apple',
+      videoId: 'video-1',
+    })
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        provider: 'apple',
+        productId: 'reeplay_movie_apple',
+        accountToken: expect.stringMatching(
+          /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+        ),
+      }),
+    )
+    expect(mockIntentCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        provider: 'apple',
+        productId: 'reeplay_movie_apple',
+        accountToken: result.accountToken,
+      }),
+    )
+  })
+
+  test('verifies the StoreKit JWS directly and restores its exact title', async () => {
+    const accountToken = crypto.randomUUID()
+    const entitlement = {_id: 'entitlement-apple-1'}
+    mockIntentFindById.mockResolvedValue({
+      _id: {toString: () => 'intent-apple-1'},
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+      provider: 'apple',
+      target: 'movie',
+      productId: 'reeplay_movie_apple',
+      accountToken,
+      status: 'verified',
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    mockVerifyAppleSignedTransaction.mockResolvedValue({
+      transactionId: 'apple-transaction-1',
+      productId: 'reeplay_movie_apple',
+      appAccountToken: accountToken,
+      purchaseDate: Date.now(),
+      environment: 'Sandbox',
+    })
+    mockPurchaseFindOne.mockResolvedValue({
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+    })
+    mockEntitlementFindOne.mockResolvedValue(entitlement)
+
+    await expect(
+      StorePurchaseService.verifyAndGrant({
+        currentUser,
+        provider: 'apple',
+        intentId: 'intent-apple-1',
+        productId: 'reeplay_movie_apple',
+        transactionId: 'apple-transaction-1',
+        purchaseToken: 'signed-storekit-jws',
+      }),
+    ).resolves.toEqual({entitlement, duplicate: true})
+
+    expect(mockVerifyAppleSignedTransaction).toHaveBeenCalledWith(
+      'signed-storekit-jws',
+      expect.anything(),
     )
   })
 

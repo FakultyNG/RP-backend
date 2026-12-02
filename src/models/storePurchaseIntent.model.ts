@@ -5,9 +5,10 @@ const schema = new Schema(
     userId: { type: Schema.Types.ObjectId, ref: 'users', required: true, index: true },
     videoId: { type: Schema.Types.ObjectId, ref: 'videos', required: true },
     seasonId: { type: Schema.Types.ObjectId, ref: 'seasons', default: null },
-    provider: { type: String, enum: ['google'], required: true },
+    provider: { type: String, enum: ['apple', 'google'], required: true },
     target: { type: String, enum: ['movie', 'season'], required: true },
     productId: { type: String, required: true },
+    accountToken: { type: String, index: true, sparse: true },
     status: {
       type: String,
       enum: ['pending', 'verified', 'cancelled'],
