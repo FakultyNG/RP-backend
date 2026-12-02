@@ -1,15 +1,21 @@
 import crypto from 'node:crypto'
 import jwt from 'jsonwebtoken'
 import { GoogleAuth, OAuth2Client } from 'google-auth-library'
+import { Environment } from '@apple/app-store-server-library'
 import env from '../../env'
 import { ContentEntitlementModel } from '../../models/contentEntitlement.model'
 import { SeasonModel } from '../../models/seasons.model'
+import { StoreNotificationModel } from '../../models/storeNotification.model'
 import { StorePurchaseIntentModel } from '../../models/storePurchaseIntent.model'
 import { StorePurchaseModel } from '../../models/storePurchase.model'
 import { VideoModel } from '../../models/videos.model'
 import { LoggedInUser, StringOrObjectId } from '../../types'
 import { denyGuestUser } from '../../utils/denyGuestUser'
 import { OperationalError } from '../../utils/OperationalError'
+import {
+  verifyAppleSignedNotification,
+  verifyAppleSignedTransaction,
+} from './AppleSignedDataVerifier'
 
 type StoreProvider = 'apple' | 'google'
 type PurchaseTarget = 'movie' | 'season'
@@ -55,12 +61,6 @@ const appleAccountToken = (userId: StringOrObjectId) => {
   hex[12] = '4'
   hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16)
   return `${hex.slice(0, 8).join('')}-${hex.slice(8, 12).join('')}-${hex.slice(12, 16).join('')}-${hex.slice(16, 20).join('')}-${hex.slice(20).join('')}`
-}
-
-const decodeJwsPayload = (value: string) => {
-  const payload = value.split('.')[1]
-  if (!payload) throw new OperationalError('Apple returned an invalid signed transaction', 502)
-  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, any>
 }
 
 export class StorePurchaseService {
@@ -185,35 +185,39 @@ export class StorePurchaseService {
   ): Promise<VerifiedStoreTransaction> => {
     if (!input.transactionId) throw new OperationalError('Apple transactionId is required', 400)
     const token = this.appleApiToken()
-    const bases = [
-      'https://api.storekit.apple.com',
-      'https://api.storekit-sandbox.apple.com',
+    const endpoints = [
+      { base: 'https://api.storekit.apple.com', environment: Environment.PRODUCTION },
+      { base: 'https://api.storekit-sandbox.apple.com', environment: Environment.SANDBOX },
     ]
     let response: Response | undefined
-    for (const base of bases) {
+    let environment: Environment | undefined
+    for (const endpoint of endpoints) {
       response = await fetch(
-        `${base}/inApps/v1/transactions/${encodeURIComponent(input.transactionId)}`,
+        `${endpoint.base}/inApps/v1/transactions/${encodeURIComponent(input.transactionId)}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
-      if (response.ok || response.status !== 404) break
+      if (response.ok || response.status !== 404) {
+        environment = endpoint.environment
+        break
+      }
     }
-    if (!response?.ok) {
+    if (!response?.ok || !environment) {
       throw new OperationalError('Apple could not verify this purchase', 400)
     }
     const result = (await response.json()) as { signedTransactionInfo?: string }
     if (!result.signedTransactionInfo) {
       throw new OperationalError('Apple returned no transaction information', 502)
     }
-    const payload = decodeJwsPayload(result.signedTransactionInfo)
-    if (payload.bundleId !== env.APPLE_BUNDLE_ID) {
-      throw new OperationalError('Apple purchase belongs to a different app', 403)
-    }
+    const payload = await verifyAppleSignedTransaction(result.signedTransactionInfo, environment)
     if (payload.productId !== input.productId || payload.transactionId !== input.transactionId) {
       throw new OperationalError('Apple purchase details do not match', 403)
     }
     if (payload.revocationDate) throw new OperationalError('Apple purchase was refunded', 403)
     if (payload.appAccountToken !== appleAccountToken(input.currentUser._id)) {
       throw new OperationalError('Apple purchase belongs to a different Reeplay account', 403)
+    }
+    if (!payload.transactionId || !payload.productId || !payload.purchaseDate) {
+      throw new OperationalError('Apple returned incomplete transaction information', 502)
     }
     return {
       transactionId: payload.transactionId,
@@ -223,7 +227,7 @@ export class StorePurchaseService {
       storefront: payload.storefront,
       price: typeof payload.price === 'number' ? payload.price / 1000 : undefined,
       currency: payload.currency,
-      raw: payload,
+      raw: payload as Record<string, unknown>,
     }
   }
 
@@ -538,37 +542,57 @@ export class StorePurchaseService {
 
   static reconcileAppleNotification = async (signedPayload: string) => {
     if (!signedPayload) throw new OperationalError('signedPayload is required', 400)
-    const outer = decodeJwsPayload(signedPayload)
-    const signedTransaction = outer?.data?.signedTransactionInfo
-    if (typeof signedTransaction !== 'string') return { ignored: true }
-    const hinted = decodeJwsPayload(signedTransaction)
-    if (!hinted.transactionId) return { ignored: true }
+    const { environment, notification, transaction } =
+      await verifyAppleSignedNotification(signedPayload)
+    if (notification.version !== '2.0') {
+      throw new OperationalError('Only App Store Server Notifications V2 are supported', 400)
+    }
+    if (!notification.notificationUUID) {
+      throw new OperationalError('Apple notification UUID is required', 400)
+    }
 
-    const token = this.appleApiToken()
-    let response: Response | undefined
-    for (const base of ['https://api.storekit.apple.com', 'https://api.storekit-sandbox.apple.com']) {
-      response = await fetch(`${base}/inApps/v1/transactions/${encodeURIComponent(hinted.transactionId)}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      if (response.ok || response.status !== 404) break
-    }
-    if (!response?.ok) throw new OperationalError('Apple notification could not be verified', 400)
-    const result = (await response.json()) as { signedTransactionInfo?: string }
-    if (!result.signedTransactionInfo) throw new OperationalError('Apple returned no transaction', 502)
-    const verified = decodeJwsPayload(result.signedTransactionInfo)
-    if (verified.bundleId !== env.APPLE_BUNDLE_ID) {
-      throw new OperationalError('Apple notification belongs to a different app', 403)
-    }
-    const purchase = await StorePurchaseModel.findOne({
+    const notificationId = notification.notificationUUID
+    const notificationType = String(notification.notificationType ?? 'UNKNOWN')
+    const existingEvent = await StoreNotificationModel.exists({
       provider: 'apple',
-      transactionId: verified.transactionId,
+      notificationId,
     })
-    if (!purchase) return { ignored: true }
-    if (verified.revocationDate || ['REFUND', 'REVOKE'].includes(String(outer.notificationType))) {
-      await this.revokePurchase(purchase, String(outer.notificationType ?? 'Apple refund'))
-      return { revoked: true }
+    if (existingEvent) return { duplicate: true }
+
+    let outcome: 'ignored' | 'recorded' | 'revoked' = 'ignored'
+    let revoked = false
+    const transactionId = transaction?.transactionId
+    if (transactionId) {
+      const purchase = await StorePurchaseModel.findOne({
+        provider: 'apple',
+        transactionId,
+      })
+      if (purchase) {
+        outcome = 'recorded'
+        if (transaction.revocationDate || ['REFUND', 'REVOKE'].includes(notificationType)) {
+          await this.revokePurchase(purchase, notificationType)
+          outcome = 'revoked'
+          revoked = true
+        }
+      }
     }
-    return { revoked: false }
+
+    try {
+      await StoreNotificationModel.create({
+        provider: 'apple',
+        notificationId,
+        notificationType,
+        environment,
+        transactionId,
+        outcome,
+      })
+    } catch (error) {
+      if ((error as { code?: number }).code === 11000) return { duplicate: true }
+      throw error
+    }
+
+    if (!transactionId) return { ignored: true, revoked: false }
+    return { ignored: outcome === 'ignored', revoked }
   }
 
   static reconcileGoogleNotification = async (encodedData: string, authorization?: string) => {

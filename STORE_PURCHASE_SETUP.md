@@ -26,6 +26,7 @@ APPLE_BUNDLE_ID=com.reeplayv2
 APPLE_IAP_ISSUER_ID=...
 APPLE_IAP_KEY_ID=...
 APPLE_IAP_PRIVATE_KEY_BASE64=...
+APPLE_APP_ID=6838850959
 
 GOOGLE_MOVIE_PRODUCT_ID=reeplay_ppv_movie_30d
 GOOGLE_SEASON_PRODUCT_ID=reeplay_ppv_season_30d
@@ -35,12 +36,12 @@ GOOGLE_PUBSUB_AUDIENCE=https://api.reeplay.app/api/v1/webhooks/store/google
 GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL=reeplay-pubsub-push@YOUR_PROJECT_ID.iam.gserviceaccount.com
 ```
 
-`APPLE_IAP_PRIVATE_KEY_BASE64` is the base64 encoding of the App Store Connect in-app-purchase private key. `GOOGLE_PLAY_SERVICE_ACCOUNT_BASE64` is the base64 encoding of a Google service-account JSON key that has Android Publisher access to the app.
+`APPLE_IAP_PRIVATE_KEY_BASE64` is the base64 encoding of the App Store Connect in-app-purchase private key. `APPLE_APP_ID` is the numeric Apple ID shown in App Store Connect and is required to verify production notification identity. `GOOGLE_PLAY_SERVICE_ACCOUNT_BASE64` is the base64 encoding of a Google service-account JSON key that has Android Publisher access to the app.
 
 ## Refund notifications
 
-- Apple App Store Server Notifications URL: `https://YOUR_API/api/v1/webhooks/store/apple`
-- Google Play Real-time Developer Notifications: publish to a Pub/Sub push subscription targeting `https://YOUR_API/api/v1/webhooks/store/google`
+- Apple App Store Server Notifications V2 production and sandbox URL: `https://api.reeplay.app/api/v1/webhooks/store/apple`
+- Google Play Real-time Developer Notifications: publish to a Pub/Sub push subscription targeting `https://api.reeplay.app/api/v1/webhooks/store/google`
 
 For Google, keep Pub/Sub payload wrapping enabled and enable push authentication. Set the
 subscription audience to the exact `GOOGLE_PUBSUB_AUDIENCE` URL and select the service account
@@ -48,7 +49,7 @@ whose email is stored in `GOOGLE_PUBSUB_PUSH_SERVICE_ACCOUNT_EMAIL`. If both var
 the endpoint remains compatible with an unauthenticated subscription while still re-checking each
 known transaction with Google Play; configure both variables before production use.
 
-The handlers re-check the transaction with the store before revoking access.
+The Apple handler verifies Apple's certificate chain, JWS signatures, bundle/app identity, environment, and notification UUID before applying an idempotent revocation. The Google handler re-checks the transaction with Google Play before revoking access.
 
 ## Existing demo content migration
 

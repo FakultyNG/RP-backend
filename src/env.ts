@@ -126,6 +126,7 @@ export const env = getValidEnv({
   APPLE_IAP_KEY_ID: process.env.APPLE_IAP_KEY_ID ?? '',
   APPLE_IAP_PRIVATE_KEY_BASE64: process.env.APPLE_IAP_PRIVATE_KEY_BASE64 ?? '',
   APPLE_BUNDLE_ID: process.env.APPLE_BUNDLE_ID ?? 'com.reeplayv2',
+  APPLE_APP_ID: setToNumberWithDefault('APPLE_APP_ID', 0),
   GOOGLE_PLAY_PACKAGE_NAME: process.env.GOOGLE_PLAY_PACKAGE_NAME ?? 'com.reeplayv2',
   GOOGLE_PLAY_SERVICE_ACCOUNT_BASE64: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_BASE64 ?? '',
   GOOGLE_PUBSUB_AUDIENCE: process.env.GOOGLE_PUBSUB_AUDIENCE ?? '',

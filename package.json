@@ -25,6 +25,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@aws-sdk/client-mediaconvert": "^3.812.0",
     "@aws-sdk/client-s3": "^3.577.0",
     "@aws-sdk/cloudfront-signer": "^3.598.0",
