@@ -1,7 +1,6 @@
 import crypto from 'node:crypto'
-import jwt from 'jsonwebtoken'
 import { GoogleAuth, OAuth2Client } from 'google-auth-library'
-import { Environment } from '@apple/app-store-server-library'
+import { AppStoreServerAPIClient, Environment } from '@apple/app-store-server-library'
 import env from '../../env'
 import { ContentEntitlementModel } from '../../models/contentEntitlement.model'
 import { SeasonModel } from '../../models/seasons.model'
@@ -165,46 +164,43 @@ export class StorePurchaseService {
     }
   }
 
-  private static appleApiToken() {
+  private static appleApiClient(environment: Environment) {
     if (!env.APPLE_IAP_ISSUER_ID || !env.APPLE_IAP_KEY_ID || !env.APPLE_IAP_PRIVATE_KEY_BASE64) {
       throw new OperationalError('Apple purchase verification is not configured', 503)
     }
     const privateKey = Buffer.from(env.APPLE_IAP_PRIVATE_KEY_BASE64, 'base64').toString('utf8')
-    return jwt.sign({}, privateKey, {
-      algorithm: 'ES256',
-      issuer: env.APPLE_IAP_ISSUER_ID,
-      audience: 'appstoreconnect-v1',
-      expiresIn: '10m',
-      keyid: env.APPLE_IAP_KEY_ID,
-      header: { alg: 'ES256', kid: env.APPLE_IAP_KEY_ID, typ: 'JWT' },
-    })
+    return new AppStoreServerAPIClient(
+      privateKey,
+      env.APPLE_IAP_KEY_ID,
+      env.APPLE_IAP_ISSUER_ID,
+      env.APPLE_BUNDLE_ID,
+      environment,
+    )
   }
 
   private static verifyApple = async (
     input: StorePurchaseInput,
   ): Promise<VerifiedStoreTransaction> => {
     if (!input.transactionId) throw new OperationalError('Apple transactionId is required', 400)
-    const token = this.appleApiToken()
-    const endpoints = [
-      { base: 'https://api.storekit.apple.com', environment: Environment.PRODUCTION },
-      { base: 'https://api.storekit-sandbox.apple.com', environment: Environment.SANDBOX },
-    ]
-    let response: Response | undefined
+    let result: { signedTransactionInfo?: string } | undefined
     let environment: Environment | undefined
-    for (const endpoint of endpoints) {
-      response = await fetch(
-        `${endpoint.base}/inApps/v1/transactions/${encodeURIComponent(input.transactionId)}`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      )
-      if (response.ok || response.status !== 404) {
-        environment = endpoint.environment
+    for (const candidate of [Environment.PRODUCTION, Environment.SANDBOX]) {
+      try {
+        result = await this.appleApiClient(candidate).getTransactionInfo(input.transactionId)
+        environment = candidate
         break
+      } catch (error) {
+        const status = (error as { httpStatusCode?: number }).httpStatusCode
+        if (status === 404) continue
+        if (status === 401 || status === 403) {
+          throw new OperationalError('Apple purchase verification credentials were rejected', 503)
+        }
+        throw new OperationalError('Apple could not verify this purchase', 400)
       }
     }
-    if (!response?.ok || !environment) {
+    if (!result || !environment) {
       throw new OperationalError('Apple could not verify this purchase', 400)
     }
-    const result = (await response.json()) as { signedTransactionInfo?: string }
     if (!result.signedTransactionInfo) {
       throw new OperationalError('Apple returned no transaction information', 502)
     }
