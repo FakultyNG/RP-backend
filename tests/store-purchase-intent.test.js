@@ -4,7 +4,10 @@ const mockIntentCreate = jest.fn()
 const mockIntentFindById = jest.fn()
 const mockIntentFindOne = jest.fn()
 const mockPurchaseFindOne = jest.fn()
+const mockPurchaseCreate = jest.fn()
+const mockPurchaseDeleteOne = jest.fn()
 const mockEntitlementFindOne = jest.fn()
+const mockEntitlementFindOneAndUpdate = jest.fn()
 const mockVideoFindById = jest.fn()
 const mockGetAccessToken = jest.fn()
 const mockVerifyAppleSignedTransaction = jest.fn()
@@ -37,11 +40,16 @@ jest.mock('../build/src/models/storePurchaseIntent.model', () => ({
 jest.mock('../build/src/models/storePurchase.model', () => ({
   StorePurchaseModel: {
     findOne: mockPurchaseFindOne,
+    create: mockPurchaseCreate,
+    deleteOne: mockPurchaseDeleteOne,
   },
 }))
 
 jest.mock('../build/src/models/contentEntitlement.model', () => ({
-  ContentEntitlementModel: { findOne: mockEntitlementFindOne },
+  ContentEntitlementModel: {
+    findOne: mockEntitlementFindOne,
+    findOneAndUpdate: mockEntitlementFindOneAndUpdate,
+  },
 }))
 
 jest.mock('../build/src/models/videos.model', () => ({
@@ -318,6 +326,62 @@ describe('content-bound store purchase intents', () => {
     ).rejects.toThrow('Google Play purchase belongs to a different content order')
 
     expect(mockPurchaseFindOne).not.toHaveBeenCalled()
+  })
+
+  test('recovers the newest pending Google order when an older client omits its target', async () => {
+    const saveIntent = jest.fn()
+    const recoveredIntent = {
+      _id: {toString: () => 'intent-1'},
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+      provider: 'google',
+      target: 'movie',
+      productId: 'reeplay_movie_google',
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 60_000),
+      save: saveIntent,
+    }
+    const sort = jest.fn().mockResolvedValue(recoveredIntent)
+    mockIntentFindOne.mockReturnValue({sort})
+    mockPurchaseFindOne.mockResolvedValue(null)
+    const savePurchase = jest.fn()
+    mockPurchaseCreate.mockResolvedValue({status: 'processing', save: savePurchase})
+    mockEntitlementFindOne.mockResolvedValue(null)
+    const entitlement = {_id: 'entitlement-1'}
+    mockEntitlementFindOneAndUpdate.mockResolvedValue(entitlement)
+    global.fetch.mockResolvedValue({
+      ok: true,
+      json: jest.fn().mockResolvedValue({
+        purchaseState: 0,
+        orderId: 'order-1',
+        purchaseTimeMillis: String(Date.now()),
+        obfuscatedExternalAccountId: crypto.createHash('sha256').update('user-1').digest('hex'),
+      }),
+    })
+
+    await expect(
+      StorePurchaseService.verifyAndGrant({
+        currentUser,
+        provider: 'google',
+        recovery: true,
+        legacyPurchase: true,
+        productId: 'reeplay_movie_google',
+        purchaseToken: 'legacy-unconsumed-token',
+      }),
+    ).resolves.toEqual({entitlement, duplicate: false})
+
+    expect(sort).toHaveBeenCalledWith({createdAt: -1})
+    expect(mockPurchaseCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        userId: 'user-1',
+        purchaseIntentId: recoveredIntent._id,
+        videoId: 'video-1',
+        productId: 'reeplay_movie_google',
+      }),
+    )
+    expect(saveIntent).toHaveBeenCalled()
+    expect(savePurchase).toHaveBeenCalled()
   })
 
   test('never reuses an existing store transaction for another title', async () => {

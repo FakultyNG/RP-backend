@@ -483,6 +483,20 @@ export class StorePurchaseService {
           accountToken: accountTokenHint,
         })
       }
+    } else if (input.provider === 'google' && input.recovery && !input.videoId) {
+      // Older Android builds can surface an empty obfuscated profile ID for an
+      // unfinished consumable and consequently omit both intentId and videoId.
+      // Those builds still create a fresh, title-specific intent immediately
+      // before Play reports AlreadyOwned. Recover only that user's newest live
+      // pending intent for this exact product; Google account verification and
+      // the legacy-purchase flag are still enforced below.
+      purchaseIntent = await StorePurchaseIntentModel.findOne({
+        userId: input.currentUser._id,
+        provider: 'google',
+        productId: input.productId,
+        status: 'pending',
+        expiresAt: { $gt: new Date() },
+      }).sort({ createdAt: -1 })
     }
 
     if (purchaseIntent) {
@@ -521,7 +535,12 @@ export class StorePurchaseService {
             expectedAppleAccountToken:
               purchaseIntent?.accountToken ?? appleAccountToken(input.currentUser._id),
           })
-        : await this.verifyGoogle({ ...input, videoId, seasonId })
+        : await this.verifyGoogle({
+            ...input,
+            intentId: input.intentId ?? purchaseIntent?._id.toString(),
+            videoId,
+            seasonId,
+          })
 
     const existingPurchase = await StorePurchaseModel.findOne({
       provider: input.provider,
