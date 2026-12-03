@@ -1,0 +1,78 @@
+import {
+  RevenueAccountingService,
+  RevenueSettingsInput,
+} from '../../services/core/RevenueAccountingService'
+import {
+  RevenueReconciliationService,
+  RevenueReportFilters,
+} from '../../services/core/RevenueReconciliationService'
+import { Catch } from '../../utils/Catch'
+import { GetDefined } from '../../utils/GetDefined'
+import { sendResponse } from '../../utils/responder'
+
+const filtersFromQuery = (query: Record<string, unknown>): RevenueReportFilters => ({
+  days: Number(query.days ?? 30),
+  provider:
+    typeof query.provider === 'string'
+      ? (query.provider as RevenueReportFilters['provider'])
+      : 'all',
+  contentType:
+    typeof query.contentType === 'string'
+      ? (query.contentType as RevenueReportFilters['contentType'])
+      : 'all',
+  status:
+    typeof query.status === 'string' ? (query.status as RevenueReportFilters['status']) : 'all',
+})
+
+export class AdminRevenueController {
+  static overview = Catch.async(async ({ query }, res) => {
+    sendResponse({
+      res,
+      message: 'Revenue reconciliation fetched successfully',
+      data: await RevenueReconciliationService.overview(filtersFromQuery(query)),
+    })
+  })
+
+  static contentDetail = Catch.async(async ({ query, params }, res) => {
+    sendResponse({
+      res,
+      message: 'Content purchase history fetched successfully',
+      data: await RevenueReconciliationService.contentDetail(
+        params.videoId,
+        filtersFromQuery(query),
+      ),
+    })
+  })
+
+  static exportCsv = Catch.async(async ({ query }, res) => {
+    const csv = await RevenueReconciliationService.exportCsv(filtersFromQuery(query))
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="reeplay-reconciliation.csv"')
+    res.status(200).send(csv)
+  })
+
+  static getSettings = Catch.async(async (_, res) => {
+    sendResponse({
+      res,
+      message: 'Revenue settings fetched successfully',
+      data: await RevenueAccountingService.getSettings(),
+    })
+  })
+
+  static updateSettings = Catch.async(async ({ body, user }, res) => {
+    const currentUser = GetDefined.loggedInUser(user)
+    const input: RevenueSettingsInput = {
+      taxPercent: Number(body.taxPercent),
+      appleStoreFeePercent: Number(body.appleStoreFeePercent),
+      googleStoreFeePercent: Number(body.googleStoreFeePercent),
+      reeplayPercent: Number(body.reeplayPercent),
+      contentOwnerPercent: Number(body.contentOwnerPercent),
+      distributorPercent: Number(body.distributorPercent),
+    }
+    sendResponse({
+      res,
+      message: 'Revenue settings updated successfully',
+      data: await RevenueAccountingService.updateSettings(input, currentUser.id),
+    })
+  })
+}

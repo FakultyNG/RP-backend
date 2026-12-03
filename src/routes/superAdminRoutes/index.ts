@@ -25,6 +25,7 @@ import { superAdminNotificationRouter } from './notificationRoute'
 import { superAdminBulkDeleteRouter } from './bulkDeleteRoute'
 import { superAdminPlatformSettingsRouter } from './platformSettingsRoute'
 import {superAdminTopTenRouter} from './topTenRoute'
+import { superAdminRevenueRouter } from './revenueRoute'
 
 export const superAdminRouter = express.Router()
 
@@ -62,6 +63,7 @@ superAdminRouter.use('/notifications', superAdminNotificationRouter)
 superAdminRouter.use('/bulk-delete', superAdminBulkDeleteRouter)
 superAdminRouter.use('/platform-settings', superAdminPlatformSettingsRouter)
 superAdminRouter.use('/top-10', superAdminTopTenRouter)
+superAdminRouter.use('/revenue', superAdminRevenueRouter)
 
 superAdminRouter.post(
   '/create-super-admin',

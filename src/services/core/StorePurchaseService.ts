@@ -11,6 +11,7 @@ import { VideoModel } from '../../models/videos.model'
 import { LoggedInUser, StringOrObjectId } from '../../types'
 import { denyGuestUser } from '../../utils/denyGuestUser'
 import { OperationalError } from '../../utils/OperationalError'
+import { RevenueAccountingService } from './RevenueAccountingService'
 import {
   verifyAppleSignedNotification,
   verifyAppleSignedTransaction,
@@ -516,7 +517,7 @@ export class StorePurchaseService {
     }
 
     if (!videoId) throw new OperationalError('videoId is required', 400)
-    const { target, season } = await this.resolveTarget(videoId, seasonId)
+    const { target, season, video } = await this.resolveTarget(videoId, seasonId)
     if (input.productId !== this.productId(input.provider, target)) {
       throw new OperationalError('Incorrect store product for this content', 400)
     }
@@ -573,6 +574,15 @@ export class StorePurchaseService {
       return { entitlement, duplicate: true }
     }
 
+    const referencePrice =
+      target === 'season' ? env.PREMIUM_SEASON_PRICE_USD : env.PREMIUM_MOVIE_PRICE_USD
+    const grossAmount = transaction.price ?? referencePrice
+    const currency = transaction.currency ?? 'USD'
+    const accounting = await RevenueAccountingService.calculate({
+      grossAmount,
+      provider: input.provider,
+      pricingSource: transaction.price === undefined ? 'reference' : 'store',
+    })
     const purchase = await StorePurchaseModel.create({
       userId: input.currentUser._id,
       purchaseIntentId: purchaseIntent?._id,
@@ -589,8 +599,13 @@ export class StorePurchaseService {
       storeEnvironment: transaction.environment,
       storeOrderId: transaction.orderId,
       storefront: transaction.storefront,
-      price: transaction.price,
-      currency: transaction.currency,
+      price: grossAmount,
+      currency,
+      target,
+      contentTitle: video.title,
+      contentType: video.type,
+      seasonNumber: season?.serial_number,
+      accounting,
       rawStorePayload: transaction.raw,
     })
     try {

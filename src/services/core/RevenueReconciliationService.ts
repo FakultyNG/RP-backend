@@ -1,0 +1,312 @@
+import env from '../../env'
+import { isValidObjectId } from 'mongoose'
+import { StorePurchaseModel } from '../../models/storePurchase.model'
+import { OperationalError } from '../../utils/OperationalError'
+import { RevenueAccountingService } from './RevenueAccountingService'
+
+export type RevenueReportFilters = {
+  days?: number
+  provider?: 'all' | 'apple' | 'google'
+  contentType?: 'all' | 'movie' | 'series' | 'music-video' | 'skit'
+  status?: 'all' | 'verified' | 'revoked'
+}
+
+type MoneyTotals = {
+  currency: string
+  grossAmount: number
+  taxAmount: number
+  storeFeeAmount: number
+  distributableAmount: number
+  reeplayAmount: number
+  contentOwnerAmount: number
+  distributorAmount: number
+}
+
+const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+const addMoney = (totals: MoneyTotals, accounting: Record<string, number>) => {
+  for (const key of [
+    'grossAmount',
+    'taxAmount',
+    'storeFeeAmount',
+    'distributableAmount',
+    'reeplayAmount',
+    'contentOwnerAmount',
+    'distributorAmount',
+  ] as const) {
+    totals[key] = roundMoney(totals[key] + Number(accounting[key] ?? 0))
+  }
+}
+
+const emptyMoney = (currency: string): MoneyTotals => ({
+  currency,
+  grossAmount: 0,
+  taxAmount: 0,
+  storeFeeAmount: 0,
+  distributableAmount: 0,
+  reeplayAmount: 0,
+  contentOwnerAmount: 0,
+  distributorAmount: 0,
+})
+
+const escapeCsv = (value: unknown) => {
+  const text = String(value ?? '')
+  const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
+  return `"${safeText.replace(/"/g, '""')}"`
+}
+
+const normalizeDays = (days?: number) => {
+  const numericDays = Number(days ?? 30)
+  return Number.isFinite(numericDays) ? Math.min(Math.max(numericDays, 1), 3650) : 30
+}
+
+export class RevenueReconciliationService {
+  private static buildMatch(filters: RevenueReportFilters) {
+    const match: Record<string, unknown> = {}
+    const days = normalizeDays(filters.days)
+    match.purchasedAt = { $gte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) }
+    if (filters.provider && filters.provider !== 'all') match.provider = filters.provider
+    if (filters.status && filters.status !== 'all') match.status = filters.status
+    else match.status = { $in: ['verified', 'revoked'] }
+    return match
+  }
+
+  private static materialize = async (filters: RevenueReportFilters, videoId?: string) => {
+    const match = this.buildMatch(filters)
+    if (videoId) match.videoId = videoId
+    const [settings, purchases] = await Promise.all([
+      RevenueAccountingService.getSettings(),
+      StorePurchaseModel.find(match)
+        .populate('videoId', 'title type')
+        .populate('seasonId', 'serial_number')
+        .populate('userId', 'email first_name last_name')
+        .sort({ purchasedAt: -1 })
+        .lean(),
+    ])
+
+    return purchases
+      .map((purchase: any) => {
+        const video =
+          purchase.videoId && typeof purchase.videoId === 'object' ? purchase.videoId : null
+        const season =
+          purchase.seasonId && typeof purchase.seasonId === 'object' ? purchase.seasonId : null
+        const user = purchase.userId && typeof purchase.userId === 'object' ? purchase.userId : null
+        const videoId = video?._id?.toString() ?? purchase.videoId?.toString()
+        const contentType = purchase.contentType ?? video?.type ?? 'movie'
+        const title = purchase.contentTitle ?? video?.title ?? 'Removed content'
+        const seasonNumber = purchase.seasonNumber ?? season?.serial_number ?? null
+        const currency = (purchase.currency || 'USD').toUpperCase()
+        const fallbackGross = purchase.seasonId
+          ? env.PREMIUM_SEASON_PRICE_USD
+          : env.PREMIUM_MOVIE_PRICE_USD
+        const grossAmount = Number(purchase.price ?? fallbackGross)
+        const storeFeePercent =
+          purchase.provider === 'apple'
+            ? settings.appleStoreFeePercent
+            : settings.googleStoreFeePercent
+        const taxAmount = roundMoney(grossAmount * (settings.taxPercent / 100))
+        const storeFeeAmount = roundMoney(grossAmount * (storeFeePercent / 100))
+        const distributableAmount = roundMoney(
+          Math.max(0, grossAmount - taxAmount - storeFeeAmount),
+        )
+        const estimatedAccounting = {
+          source: 'historical-estimate',
+          pricingSource: purchase.price === undefined ? 'reference' : 'store',
+          grossAmount,
+          taxAmount,
+          storeFeeAmount,
+          distributableAmount,
+          reeplayAmount: roundMoney(distributableAmount * (settings.reeplayPercent / 100)),
+          contentOwnerAmount: roundMoney(
+            distributableAmount * (settings.contentOwnerPercent / 100),
+          ),
+          distributorAmount: roundMoney(distributableAmount * (settings.distributorPercent / 100)),
+          taxPercent: settings.taxPercent,
+          storeFeePercent,
+          reeplayPercent: settings.reeplayPercent,
+          contentOwnerPercent: settings.contentOwnerPercent,
+          distributorPercent: settings.distributorPercent,
+        }
+        const accounting =
+          purchase.accounting?.grossAmount !== undefined ? purchase.accounting : estimatedAccounting
+
+        return {
+          id: purchase._id.toString(),
+          videoId,
+          title,
+          contentType,
+          seasonNumber,
+          user: user
+            ? {
+                id: user._id.toString(),
+                name: [user.first_name, user.last_name].filter(Boolean).join(' '),
+                email: user.email ?? '',
+              }
+            : null,
+          provider: purchase.provider,
+          status: purchase.status,
+          productId: purchase.productId,
+          transactionId: purchase.transactionId,
+          storeOrderId: purchase.storeOrderId ?? null,
+          environment: purchase.storeEnvironment ?? null,
+          purchasedAt: purchase.purchasedAt,
+          currency,
+          accounting,
+          estimated: accounting.source === 'historical-estimate',
+        }
+      })
+      .filter(
+        purchase =>
+          purchase.videoId &&
+          (!filters.contentType ||
+            filters.contentType === 'all' ||
+            purchase.contentType === filters.contentType),
+      )
+  }
+
+  static overview = async (filters: RevenueReportFilters) => {
+    const transactions = await this.materialize(filters)
+    const totalsByCurrency = new Map<string, MoneyTotals>()
+    const rows = new Map<string, any>()
+    const buyers = new Set<string>()
+
+    for (const transaction of transactions) {
+      const key = transaction.videoId
+      if (!rows.has(key)) {
+        rows.set(key, {
+          videoId: transaction.videoId,
+          title: transaction.title,
+          contentType: transaction.contentType,
+          purchases: 0,
+          refunds: 0,
+          uniqueBuyers: new Set<string>(),
+          providers: { apple: 0, google: 0 },
+          totalsByCurrency: new Map<string, MoneyTotals>(),
+          hasHistoricalEstimates: false,
+        })
+      }
+      const row = rows.get(key)
+      if (transaction.status === 'revoked') row.refunds += 1
+      else {
+        row.purchases += 1
+        row.providers[transaction.provider] += 1
+        if (transaction.user?.id) {
+          row.uniqueBuyers.add(transaction.user.id)
+          buyers.add(transaction.user.id)
+        }
+        const total = totalsByCurrency.get(transaction.currency) ?? emptyMoney(transaction.currency)
+        addMoney(total, transaction.accounting)
+        totalsByCurrency.set(transaction.currency, total)
+        const rowTotal =
+          row.totalsByCurrency.get(transaction.currency) ?? emptyMoney(transaction.currency)
+        addMoney(rowTotal, transaction.accounting)
+        row.totalsByCurrency.set(transaction.currency, rowTotal)
+      }
+      row.hasHistoricalEstimates ||= transaction.estimated
+    }
+
+    const titleRows = Array.from(rows.values())
+      .map(row => ({
+        ...row,
+        uniqueBuyers: row.uniqueBuyers.size,
+        totalsByCurrency: Array.from(row.totalsByCurrency.values()),
+      }))
+      .sort(
+        (left, right) => right.purchases - left.purchases || left.title.localeCompare(right.title),
+      )
+
+    return {
+      periodDays: normalizeDays(filters.days),
+      summary: {
+        purchases: titleRows.reduce((sum, row) => sum + row.purchases, 0),
+        refunds: titleRows.reduce((sum, row) => sum + row.refunds, 0),
+        uniqueBuyers: buyers.size,
+        purchasedTitles: titleRows.filter(row => row.purchases > 0).length,
+        totalsByCurrency: Array.from(totalsByCurrency.values()),
+      },
+      titles: titleRows,
+    }
+  }
+
+  static contentDetail = async (videoId: string, filters: RevenueReportFilters) => {
+    if (!isValidObjectId(videoId)) throw new OperationalError('Invalid content identifier', 400)
+    const transactions = await this.materialize(filters, videoId)
+    const seasons = new Map<
+      string,
+      { seasonNumber: number | null; purchases: number; refunds: number }
+    >()
+    for (const transaction of transactions) {
+      const key = String(transaction.seasonNumber ?? 'title')
+      const season = seasons.get(key) ?? {
+        seasonNumber: transaction.seasonNumber,
+        purchases: 0,
+        refunds: 0,
+      }
+      if (transaction.status === 'revoked') season.refunds += 1
+      else season.purchases += 1
+      seasons.set(key, season)
+    }
+    return {
+      content: transactions[0]
+        ? {
+            videoId,
+            title: transactions[0].title,
+            contentType: transactions[0].contentType,
+          }
+        : { videoId, title: 'Content', contentType: 'movie' },
+      seasons: Array.from(seasons.values()).sort(
+        (left, right) => (left.seasonNumber ?? 0) - (right.seasonNumber ?? 0),
+      ),
+      transactions,
+    }
+  }
+
+  static exportCsv = async (filters: RevenueReportFilters) => {
+    const transactions = await this.materialize(filters)
+    const headings = [
+      'Date',
+      'Title',
+      'Type',
+      'Season',
+      'Customer',
+      'Email',
+      'Provider',
+      'Status',
+      'Currency',
+      'Gross',
+      'Tax estimate',
+      'Store fee estimate',
+      'Distributable',
+      'Reeplay',
+      'Content owner',
+      'Distributor',
+      'Transaction ID',
+      'Order ID',
+      'Environment',
+      'Historical estimate',
+    ]
+    const rows = transactions.map(transaction => [
+      transaction.purchasedAt,
+      transaction.title,
+      transaction.contentType,
+      transaction.seasonNumber ?? '',
+      transaction.user?.name ?? '',
+      transaction.user?.email ?? '',
+      transaction.provider,
+      transaction.status,
+      transaction.currency,
+      transaction.accounting.grossAmount,
+      transaction.accounting.taxAmount,
+      transaction.accounting.storeFeeAmount,
+      transaction.accounting.distributableAmount,
+      transaction.accounting.reeplayAmount,
+      transaction.accounting.contentOwnerAmount,
+      transaction.accounting.distributorAmount,
+      transaction.transactionId,
+      transaction.storeOrderId ?? '',
+      transaction.environment ?? '',
+      transaction.estimated ? 'yes' : 'no',
+    ])
+    return [headings, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n')
+  }
+}

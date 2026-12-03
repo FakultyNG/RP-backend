@@ -11,6 +11,7 @@ const mockEntitlementFindOneAndUpdate = jest.fn()
 const mockVideoFindById = jest.fn()
 const mockGetAccessToken = jest.fn()
 const mockVerifyAppleSignedTransaction = jest.fn()
+const mockRevenueCalculate = jest.fn()
 
 const mockEnv = {
   CONTENT_ACCESS_DAYS: 30,
@@ -70,6 +71,10 @@ jest.mock('../build/src/services/core/AppleSignedDataVerifier', () => ({
   verifyAppleSignedTransaction: mockVerifyAppleSignedTransaction,
 }))
 
+jest.mock('../build/src/services/core/RevenueAccountingService', () => ({
+  RevenueAccountingService: { calculate: mockRevenueCalculate },
+}))
+
 const { StorePurchaseService } = require('../build/src/services/core/StorePurchaseService')
 
 const currentUser = { _id: 'user-1', role: 'customer' }
@@ -78,6 +83,7 @@ const video = {
   active: true,
   vidClass: 'premium',
   type: 'movie',
+  title: 'Test movie',
 }
 
 const mockVideo = () => {
@@ -91,6 +97,17 @@ describe('content-bound store purchase intents', () => {
     jest.clearAllMocks()
     mockVideo()
     mockGetAccessToken.mockResolvedValue('publisher-token')
+    mockRevenueCalculate.mockResolvedValue({
+      source: 'purchase',
+      pricingSource: 'reference',
+      grossAmount: 0.59,
+      taxAmount: 0,
+      storeFeeAmount: 0.09,
+      distributableAmount: 0.5,
+      reeplayAmount: 0.5,
+      contentOwnerAmount: 0,
+      distributorAmount: 0,
+    })
     global.fetch = jest.fn()
   })
 
@@ -378,6 +395,10 @@ describe('content-bound store purchase intents', () => {
         purchaseIntentId: recoveredIntent._id,
         videoId: 'video-1',
         productId: 'reeplay_movie_google',
+        contentTitle: 'Test movie',
+        contentType: 'movie',
+        target: 'movie',
+        accounting: expect.objectContaining({grossAmount: 0.59}),
       }),
     )
     expect(saveIntent).toHaveBeenCalled()

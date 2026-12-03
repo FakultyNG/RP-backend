@@ -1,5 +1,26 @@
 import { HydratedDocumentFromSchema, InferSchemaType, Schema, model } from 'mongoose'
 
+const accountingSchema = new Schema(
+  {
+    source: { type: String, enum: ['purchase', 'historical-estimate'], default: 'purchase' },
+    pricingSource: { type: String, enum: ['store', 'reference'], default: 'reference' },
+    grossAmount: Number,
+    taxAmount: Number,
+    storeFeeAmount: Number,
+    distributableAmount: Number,
+    reeplayAmount: Number,
+    contentOwnerAmount: Number,
+    distributorAmount: Number,
+    taxPercent: Number,
+    storeFeePercent: Number,
+    reeplayPercent: Number,
+    contentOwnerPercent: Number,
+    distributorPercent: Number,
+    settingsEffectiveAt: Date,
+  },
+  { _id: false },
+)
+
 const schema = new Schema(
   {
     userId: { type: Schema.Types.ObjectId, ref: 'users', required: true, index: true },
@@ -15,8 +36,17 @@ const schema = new Schema(
     storeEnvironment: String,
     storeOrderId: String,
     storefront: String,
-    price: Number,
-    currency: String,
+    price: { type: Number, immutable: true },
+    currency: { type: String, immutable: true },
+    target: { type: String, enum: ['movie', 'season'], immutable: true },
+    contentTitle: { type: String, immutable: true },
+    contentType: {
+      type: String,
+      enum: ['movie', 'series', 'music-video', 'skit'],
+      immutable: true,
+    },
+    seasonNumber: { type: Number, immutable: true },
+    accounting: { type: accountingSchema, immutable: true },
     rawStorePayload: { type: Schema.Types.Mixed, select: false },
     verifiedAt: Date,
     revokedAt: Date,
@@ -27,6 +57,8 @@ const schema = new Schema(
 
 schema.index({ provider: 1, transactionId: 1 }, { unique: true })
 schema.index({ userId: 1, createdAt: -1 })
+schema.index({ videoId: 1, purchasedAt: -1 })
+schema.index({ status: 1, provider: 1, purchasedAt: -1 })
 
 export const StorePurchaseModel = model('store_purchases', schema)
 export type StorePurchaseSchema = InferSchemaType<typeof schema>
