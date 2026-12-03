@@ -121,7 +121,7 @@ export const authorizePaymentSchema = {
 export const verifyStorePurchaseSchema = {
   body: Joi.object({
     provider: STRING_SCHEMA.valid('apple', 'google').required(),
-    intentId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
+    intentId: MONGO_DB_OBJECT_ID_SCHEMA.empty('').optional(),
     legacyPurchase: Joi.boolean().strict().optional(),
     recovery: Joi.boolean().strict().optional(),
     productId: STRING_SCHEMA.required(),

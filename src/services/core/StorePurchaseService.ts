@@ -247,11 +247,15 @@ export class StorePurchaseService {
           raw: payload as Record<string, unknown>,
         }
       }
-      throw new OperationalError('Apple transaction signature could not be verified', 400)
+      // If a device-delivered JWS cannot be verified, retrieve the same
+      // transaction directly from Apple's authenticated Server API. This is
+      // particularly useful for recovering an unfinished StoreKit transaction
+      // emitted by an older client build.
     }
 
     let result: { signedTransactionInfo?: string } | undefined
-    for (const candidate of [Environment.PRODUCTION, Environment.SANDBOX]) {
+    let appleCredentialsRejected = false
+    for (const candidate of [Environment.SANDBOX, Environment.PRODUCTION]) {
       try {
         result = await this.appleApiClient(candidate).getTransactionInfo(input.transactionId)
         environment = candidate
@@ -260,12 +264,16 @@ export class StorePurchaseService {
         const status = (error as { httpStatusCode?: number }).httpStatusCode
         if (status === 404) continue
         if (status === 401 || status === 403) {
-          throw new OperationalError('Apple purchase verification credentials were rejected', 503)
+          appleCredentialsRejected = true
+          continue
         }
         throw new OperationalError('Apple could not verify this purchase', 400)
       }
     }
     if (!result?.signedTransactionInfo || !environment) {
+      if (appleCredentialsRejected) {
+        throw new OperationalError('Apple purchase verification credentials were rejected', 503)
+      }
       throw new OperationalError('Apple could not verify this purchase', 400)
     }
     signedTransactionInfo = result.signedTransactionInfo

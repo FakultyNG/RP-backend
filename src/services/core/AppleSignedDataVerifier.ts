@@ -6,6 +6,7 @@ import {
   VerificationException,
   VerificationStatus,
 } from '@apple/app-store-server-library'
+import { createHash, X509Certificate } from 'node:crypto'
 import { APPLE_ROOT_CERTIFICATES_BASE64 } from '../../config/appleRootCertificates'
 import env from '../../env'
 import { OperationalError } from '../../utils/OperationalError'
@@ -17,7 +18,41 @@ type VerifiedAppleNotification = {
 }
 
 const rootCertificates = APPLE_ROOT_CERTIFICATES_BASE64.map(value => Buffer.from(value, 'base64'))
+const trustedRoots = rootCertificates.map(value => new X509Certificate(value))
 const verifiers = new Map<string, SignedDataVerifier>()
+
+const signedDataDiagnostics = (signedData: string) => {
+  const tokenHash = createHash('sha256').update(signedData).digest('hex').slice(0, 12)
+  const segments = signedData.split('.')
+  const diagnostics: Record<string, unknown> = {
+    tokenHash,
+    segmentCount: segments.length,
+    segmentLengths: segments.map(segment => segment.length),
+  }
+  try {
+    const header = JSON.parse(Buffer.from(segments[0], 'base64url').toString('utf8')) as {
+      alg?: unknown
+      x5c?: unknown
+    }
+    const chain = Array.isArray(header.x5c) ? header.x5c : []
+    diagnostics.algorithm = header.alg
+    diagnostics.chainLength = chain.length
+    if (chain.length >= 2 && chain.every(item => typeof item === 'string')) {
+      const leaf = new X509Certificate(Buffer.from(chain[0] as string, 'base64'))
+      const intermediate = new X509Certificate(Buffer.from(chain[1] as string, 'base64'))
+      diagnostics.leafIssuer = leaf.issuer.replace(/\n/g, ', ')
+      diagnostics.intermediateSubject = intermediate.subject.replace(/\n/g, ', ')
+      diagnostics.leafMatchesIntermediate =
+        leaf.issuer === intermediate.subject && leaf.verify(intermediate.publicKey)
+      diagnostics.intermediateMatchesTrustedRoot = trustedRoots.some(
+        root => intermediate.issuer === root.subject && intermediate.verify(root.publicKey),
+      )
+    }
+  } catch {
+    diagnostics.headerReadable = false
+  }
+  return diagnostics
+}
 
 const getVerifier = (environment: Environment, enableOnlineChecks = true) => {
   const cacheKey = `${environment}:${enableOnlineChecks ? 'online' : 'offline'}`
@@ -70,7 +105,11 @@ export const verifyAppleSignedTransaction = async (
       error instanceof VerificationException
         ? VerificationStatus[error.status]
         : 'UNKNOWN_VERIFICATION_ERROR'
-    console.warn(`Apple signed transaction rejected (${environment}, ${verificationStatus})`)
+    console.warn('Apple signed transaction rejected', {
+      environment,
+      verificationStatus,
+      ...signedDataDiagnostics(signedTransactionInfo),
+    })
     throw new OperationalError('Apple transaction signature could not be verified', 400)
   }
 }
