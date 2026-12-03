@@ -15,6 +15,8 @@ import { reconcileViewAnalytics } from './migrations/reconcileViewAnalytics'
 import { repairNegativeWalletBalances } from './migrations/repairNegativeWalletBalances'
 import { migrateRailwayHls } from './migrations/migrateRailwayHls'
 import { repairCategoryPositionIndex } from './migrations/repairCategoryPositionIndex'
+import { ensureCanonicalGenres } from './migrations/ensureCanonicalGenres'
+import { normalizeCustomerPreferences } from './migrations/normalizeCustomerPreferences'
 
 const { PORT } = env
 
@@ -60,6 +62,8 @@ connectMongoDB().then(async conn => {
 
     await runMaintenance('legacy customer phone index', dropLegacyCustomerPhoneIndex)
     await runMaintenance('category placement position index', repairCategoryPositionIndex)
+    await runMaintenance('canonical genre catalogue', ensureCanonicalGenres)
+    await runMaintenance('customer preference defaults', normalizeCustomerPreferences)
     await runMaintenance('negative wallet balances', repairNegativeWalletBalances)
     await runMaintenance('view analytics', () => reconcileViewAnalytics({ ensureIndexes: true }))
 

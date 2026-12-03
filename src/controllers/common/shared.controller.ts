@@ -435,7 +435,7 @@ export class SharedController extends UploadMediaUtils {
           'season videoLink videoUpload isVideoReady draft',
         ),
         isGuestUser(user)
-          ? Promise.resolve<VideoQuality>('480p')
+          ? Promise.resolve<VideoQuality>('automatic')
           : VidUploadUtils.getUserVideoQuality(user._id.toString()),
       ])
 
@@ -468,7 +468,7 @@ export class SharedController extends UploadMediaUtils {
       }
 
       const quality: VideoQuality =
-        videoQualityResult.status === 'rejected' ? '480p' : videoQualityResult.value
+        videoQualityResult.status === 'rejected' ? 'automatic' : videoQualityResult.value
       const upload = episode.videoUpload
         ? await VideoUploadModel.findById(episode.videoUpload)
         : null
@@ -489,7 +489,7 @@ export class SharedController extends UploadMediaUtils {
     const [videoDocumentResult, videoQualityResult] = await Promise.allSettled([
       VideoModel.findById(req.params.videoId),
       isGuestUser(user)
-        ? Promise.resolve<VideoQuality>('480p')
+        ? Promise.resolve<VideoQuality>('automatic')
         : VidUploadUtils.getUserVideoQuality(user._id.toString()),
     ])
 
@@ -498,7 +498,7 @@ export class SharedController extends UploadMediaUtils {
     }
 
     const quality: VideoQuality =
-      videoQualityResult.status === 'rejected' ? '480p' : videoQualityResult.value
+      videoQualityResult.status === 'rejected' ? 'automatic' : videoQualityResult.value
 
     const videoDocument = videoDocumentResult.value
     let source: string | null = null
@@ -842,7 +842,7 @@ export class SharedController extends UploadMediaUtils {
     await AutoFeaturedService.refreshIfDue()
     const currentUser = GetDefined.loggedInUser(user)
     const vidQuality = isGuestUser(currentUser)
-      ? '480p'
+      ? 'automatic'
       : await VidUploadUtils.getUserVideoQuality(currentUser._id.toString())
 
     sendResponse({
@@ -1015,7 +1015,7 @@ export class SharedController extends UploadMediaUtils {
       if (isGuestUser(currentUser)) filter.vid_class = 'free'
 
       const vidQuality = isGuestUser(currentUser)
-        ? '480p'
+        ? 'automatic'
         : await VidUploadUtils.getUserVideoQuality(currentUser._id.toString())
 
       const { page, limit } = QueryParamsFeatures.paginagteParams(req.query)
@@ -1038,7 +1038,7 @@ export class SharedController extends UploadMediaUtils {
 
     const currentUser = GetDefined.loggedInUser(req.user)
     const vidQuality = isGuestUser(currentUser)
-      ? '480p'
+      ? 'automatic'
       : await VidUploadUtils.getUserVideoQuality(currentUser._id.toString())
 
     let lives: LiveAggrRes[] = await LiveMediaSourcesUtils.resolveSources(

@@ -64,7 +64,7 @@ export class AuthMiddleware {
           first_name: 'guest',
           last_name: 'user',
           role: 'guest',
-          videoQuality: '480p',
+          videoQuality: 'automatic',
         } as unknown as LoggedInUser
         return next()
       }

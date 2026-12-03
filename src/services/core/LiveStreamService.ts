@@ -292,7 +292,7 @@ export class LiveStreamService {
     const { page, limit } = QueryParamsFeatures.paginagteParams(query)
 
     const liveResults = await LiveRepo.getValidClientLive(currentUser._id, page, limit)
-    const quality = currentUser.videoQuality ?? '720p'
+    const quality = currentUser.videoQuality ?? 'automatic'
 
     const lives = await LiveMediaSourcesUtils.resolveSources(liveResults, quality, true)
     return lives

@@ -68,9 +68,7 @@ export class MediaService {
     const vidQuality =
       recentSetting && recentSetting.video_quality
         ? recentSetting.video_quality
-        : isGuestUser(currentUser)
-          ? '480p'
-          : 'automatic'
+        : 'automatic'
 
     const streamUrl = VidUploadUtils.getResSourceUrl(vidUpload, vidQuality)
 

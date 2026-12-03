@@ -23,7 +23,7 @@ type AddFeaturedInput = {
 export class FeaturedService {
   static searchVideosByText = async (text: string, user: LoggedInUser | undefined) => {
     const reg = new RegExp(escapeSearchText(text.trim()), 'i')
-    const quality: VideoQuality = user?.videoQuality || '480p'
+    const quality: VideoQuality = user?.videoQuality || 'automatic'
 
     const [vods, events] = await Promise.all([
       VideoRepo.searchVodContentByRegex(reg),

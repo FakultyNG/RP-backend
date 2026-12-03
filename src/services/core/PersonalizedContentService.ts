@@ -1,5 +1,4 @@
 import { Types } from 'mongoose'
-import { CategoryEnumModel } from '../../models/categoryEnum.model'
 import { GenreEnumModel } from '../../models/genreEnum.model'
 import { LikeModel } from '../../models/likes.model'
 import { SettingsModel } from '../../models/userSettings.model'
@@ -46,17 +45,11 @@ const ratingAffinityWeight = (rate: number) => {
 
 export class PersonalizedContentService {
   private static async legacyPreferenceIds(names: string[]) {
-    if (names.length === 0) return { genreIds: [], categoryIds: [] }
+    if (names.length === 0) return { genreIds: [] }
     const normalized = new Set(names.map(name => name.trim().toLowerCase()))
-    const [genres, categories] = await Promise.all([
-      GenreEnumModel.find().select('name').lean(),
-      CategoryEnumModel.find().select('name').lean(),
-    ])
+    const genres = await GenreEnumModel.find().select('name').lean()
     return {
       genreIds: genres
-        .filter(item => normalized.has(item.name.toLowerCase()))
-        .map(item => item._id.toString()),
-      categoryIds: categories
         .filter(item => normalized.has(item.name.toLowerCase()))
         .map(item => item._id.toString()),
     }
@@ -69,11 +62,10 @@ export class PersonalizedContentService {
     const genreAffinity = new Map<string, number>()
     const categoryAffinity = new Map<string, number>()
     let explicitGenreIds = validIds(supplied.genreIds)
-    let explicitCategoryIds = validIds(supplied.categoryIds)
+    const explicitCategoryIds: string[] = []
 
     if (isGuestUser(currentUser)) {
       explicitGenreIds.forEach(id => genreAffinity.set(id, 6))
-      explicitCategoryIds.forEach(id => categoryAffinity.set(id, 6))
       return { genreAffinity, categoryAffinity, explicitGenreIds, explicitCategoryIds }
     }
 
@@ -82,19 +74,12 @@ export class PersonalizedContentService {
       ...explicitGenreIds,
       ...(settings?.interest_genres ?? []).map(id => id.toString()),
     ])
-    explicitCategoryIds = validIds([
-      ...explicitCategoryIds,
-      ...(settings?.interest_categories ?? []).map(id => id.toString()),
-    ])
-
-    if (explicitGenreIds.length + explicitCategoryIds.length === 0 && settings?.interest?.length) {
+    if (explicitGenreIds.length === 0 && settings?.interest?.length) {
       const legacy = await this.legacyPreferenceIds(settings.interest)
       explicitGenreIds = validIds(legacy.genreIds)
-      explicitCategoryIds = validIds(legacy.categoryIds)
     }
 
     explicitGenreIds.forEach(id => genreAffinity.set(id, 6))
-    explicitCategoryIds.forEach(id => categoryAffinity.set(id, 6))
 
     const [watched, likes, views, ratings] = await Promise.all([
       WatchedModel.find({ userId: currentUser._id, parentType: 'vod' })
