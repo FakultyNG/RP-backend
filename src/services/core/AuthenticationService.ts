@@ -124,8 +124,9 @@ export class AuthenticationService {
   ) => {
     const { name, email, password } = data
     const preferredName = name?.trim()
+    const normalizedEmail = email?.trim().toLowerCase()
 
-    if (!preferredName || !email || !password) {
+    if (!preferredName || !normalizedEmail || !password) {
       throw new OperationalError(`All inputs are required.`, 400)
     }
 
@@ -134,7 +135,7 @@ export class AuthenticationService {
     const pin = authCode(6)
     const pinExpiry = Date.now() + 1000 * 60 * 5 // 5 mins
 
-    const userDocument = await UserRepo.getByEmail(email)
+    const userDocument = await UserRepo.getByEmail(normalizedEmail)
 
     if (userDocument) {
       if (userDocument.role !== 'customer' || userDocument.verified) {
@@ -147,6 +148,10 @@ export class AuthenticationService {
       userDocument.auth_expiry = pinExpiry
       userDocument.approved = false
       userDocument.verified = false
+      // A timed-out first attempt may have created the pending account before
+      // email delivery failed. Treat signup as an idempotent retry and keep the
+      // password the user just supplied.
+      userDocument.password = await Password.encrypt(password)
       await userDocument.save({ session })
       await SettingsModel.updateOne(
         { user_id: userDocument._id },
@@ -158,7 +163,7 @@ export class AuthenticationService {
     }
 
     const newUserDocument = await new UserModel({
-      email,
+      email: normalizedEmail,
       last_name: '',
       first_name: preferredName,
       auth_code: pin,
@@ -401,7 +406,7 @@ export class AuthenticationService {
   }
 
   static verifyAccount = async (email: string, token: number) => {
-    const userDocument = GetDefined.userDocument(await UserRepo.getByEmail(email))
+    const userDocument = GetDefined.userDocument(await UserRepo.getByEmail(email.trim().toLowerCase()))
 
     if (userDocument.suspended) {
       throw new OperationalError(
@@ -430,12 +435,16 @@ export class AuthenticationService {
     })
 
     const payload = TokenManager.makePayload(userDocument)
-    const authToken = TokenManager.sign('access', payload)
+    const accessToken = TokenManager.sign('access', payload)
+    const refreshToken = TokenManager.sign('refresh', payload)
 
     return {
       ...payload,
       _id: userDocument.id,
-      token: authToken,
+      accessToken,
+      refreshToken,
+      // Compatibility for older mobile builds.
+      token: accessToken,
     }
   }
 }

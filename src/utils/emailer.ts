@@ -1,6 +1,7 @@
 import path from 'node:path'
 import ejs from 'ejs'
 import nodemailer from 'nodemailer'
+import axios from 'axios'
 import env from '../env'
 import { capitalize } from './strGen'
 import { UserDocument } from '../models/users.model'
@@ -27,6 +28,42 @@ const createTransport = () => nodemailer.createTransport({
   },
 })
 
+const plainText = (html: string) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()
+
+const sendWithResend = async ({
+  to,
+  subject,
+  html,
+  text,
+  attachments,
+}: TransactionalEmailInput) => {
+  await axios.post(
+    'https://api.resend.com/emails',
+    {
+      from: `${env.MAIL_SENDER} <${env.MAIL_FROM}>`,
+      to: Array.isArray(to) ? to : [to],
+      subject,
+      html,
+      text: text ?? plainText(html),
+      attachments: attachments?.map(attachment => ({
+        filename: attachment.filename,
+        content:
+          typeof attachment.content === 'string'
+            ? Buffer.from(attachment.content).toString('base64')
+            : attachment.content.toString('base64'),
+        content_type: attachment.contentType,
+      })),
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json',
+      },
+      timeout: 15_000,
+    },
+  )
+}
+
 export const sendTransactionalEmail = async ({
   to,
   subject,
@@ -34,12 +71,17 @@ export const sendTransactionalEmail = async ({
   text,
   attachments,
 }: TransactionalEmailInput) => {
+  if (env.RESEND_API_KEY) {
+    await sendWithResend({ to, subject, html, text, attachments })
+    return
+  }
+
   await createTransport().sendMail({
     from: { name: env.MAIL_SENDER, address: env.MAIL_USER },
     to,
     subject,
     html,
-    text: text ?? html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim(),
+    text: text ?? plainText(html),
     attachments,
   })
 }

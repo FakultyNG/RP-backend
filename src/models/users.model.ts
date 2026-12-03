@@ -24,7 +24,10 @@ const schema = new Schema(
       lowercase: true,
       required: [true, 'Email is required'],
       unique: true,
-      match: [/^\w+([\.-]?\w+)*@\w+([\.-]?\w+)*(\.\w{2,3})+$/, 'Please fill a valid email address'],
+      // Accept standards-compliant addresses such as name+tag@example.com and
+      // modern top-level domains. Request validation still performs the
+      // stricter public API check before a document reaches this model.
+      match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Please fill a valid email address'],
     },
 
     country_code: {

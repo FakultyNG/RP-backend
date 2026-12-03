@@ -65,6 +65,10 @@ export const env = getValidEnv({
   MAIL_USER: process.env.MAIL_USER,
   MAIL_PASSWORD: process.env.MAIL_PASSWORD,
   MAIL_PORT: setToNumberWithDefault('MAIL_PORT', 465),
+  // Resend uses HTTPS and therefore works on hosts that block outbound SMTP.
+  // When unset, the existing SMTP transport remains available for local use.
+  RESEND_API_KEY: process.env.RESEND_API_KEY ?? '',
+  MAIL_FROM: process.env.MAIL_FROM ?? process.env.MAIL_USER,
 
   //   secrets
   JWT_SECRET: process.env.JWT_SECRET,
