@@ -1,6 +1,7 @@
 const mockVerifierInstances = new Map()
 const mockSandboxNotification = jest.fn()
 const mockSandboxTransaction = jest.fn()
+const mockSandboxOfflineTransaction = jest.fn()
 const mockProductionNotification = jest.fn()
 const mockProductionTransaction = jest.fn()
 const mockSignedDataVerifier = jest
@@ -14,9 +15,13 @@ const mockSignedDataVerifier = jest
       bundleId,
       appAppleId,
       verifyAndDecodeNotification: sandbox ? mockSandboxNotification : mockProductionNotification,
-      verifyAndDecodeTransaction: sandbox ? mockSandboxTransaction : mockProductionTransaction,
+      verifyAndDecodeTransaction: sandbox
+        ? onlineChecks
+          ? mockSandboxTransaction
+          : mockSandboxOfflineTransaction
+        : mockProductionTransaction,
     }
-    mockVerifierInstances.set(environment, instance)
+    mockVerifierInstances.set(`${environment}:${onlineChecks}`, instance)
     return instance
   })
 
@@ -26,6 +31,10 @@ jest.mock('@apple/app-store-server-library', () => ({
     PRODUCTION: 'Production',
   },
   SignedDataVerifier: mockSignedDataVerifier,
+  VerificationException: Error,
+  VerificationStatus: {
+    RETRYABLE_VERIFICATION_FAILURE: 2,
+  },
 }))
 
 jest.mock('../build/src/env', () => ({
@@ -91,6 +100,30 @@ describe('Apple signed-data verification', () => {
       'Production',
       'com.reeplayv2',
       6838850959,
+    )
+  })
+
+  test('falls back to signed-date chain verification only for a retryable OCSP failure', async () => {
+    mockSandboxTransaction.mockRejectedValueOnce(
+      Object.assign(new Error('OCSP temporarily unavailable'), { status: 2 }),
+    )
+    mockSandboxOfflineTransaction.mockResolvedValueOnce({
+      transactionId: 'transaction-offline-verified',
+      environment: 'Sandbox',
+    })
+
+    await expect(
+      verifyAppleSignedTransaction('signed-transaction', 'Sandbox'),
+    ).resolves.toEqual({
+      transactionId: 'transaction-offline-verified',
+      environment: 'Sandbox',
+    })
+    expect(mockSignedDataVerifier).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.any(Buffer)]),
+      false,
+      'Sandbox',
+      'com.reeplayv2',
+      undefined,
     )
   })
 

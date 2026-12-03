@@ -2,6 +2,7 @@ const crypto = require('node:crypto')
 
 const mockIntentCreate = jest.fn()
 const mockIntentFindById = jest.fn()
+const mockIntentFindOne = jest.fn()
 const mockPurchaseFindOne = jest.fn()
 const mockEntitlementFindOne = jest.fn()
 const mockVideoFindById = jest.fn()
@@ -29,6 +30,7 @@ jest.mock('../build/src/models/storePurchaseIntent.model', () => ({
   StorePurchaseIntentModel: {
     create: mockIntentCreate,
     findById: mockIntentFindById,
+    findOne: mockIntentFindOne,
   },
 }))
 
@@ -190,6 +192,94 @@ describe('content-bound store purchase intents', () => {
 
     expect(mockVerifyAppleSignedTransaction).toHaveBeenCalledWith(
       'signed-storekit-jws',
+      expect.anything(),
+    )
+  })
+
+  test('does not mask an Apple order-token mismatch as a signature failure', async () => {
+    const accountToken = crypto.randomUUID()
+    mockIntentFindById.mockResolvedValue({
+      _id: {toString: () => 'intent-apple-1'},
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+      provider: 'apple',
+      target: 'movie',
+      productId: 'reeplay_movie_apple',
+      accountToken,
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    mockVerifyAppleSignedTransaction.mockResolvedValue({
+      transactionId: 'apple-transaction-1',
+      productId: 'reeplay_movie_apple',
+      appAccountToken: crypto.randomUUID(),
+      purchaseDate: Date.now(),
+      environment: 'Sandbox',
+    })
+
+    await expect(
+      StorePurchaseService.verifyAndGrant({
+        currentUser,
+        provider: 'apple',
+        intentId: 'intent-apple-1',
+        productId: 'reeplay_movie_apple',
+        transactionId: 'apple-transaction-1',
+        purchaseToken: 'signed-storekit-jws',
+      }),
+    ).rejects.toThrow('Apple purchase belongs to a different Reeplay order')
+  })
+
+  test('recovers an Apple purchase intent from its signed account-token hint after restart', async () => {
+    const accountToken = crypto.randomUUID()
+    const signedTransaction = `header.${Buffer.from(
+      JSON.stringify({appAccountToken: accountToken}),
+    ).toString('base64url')}.signature`
+    const entitlement = {_id: 'entitlement-apple-1'}
+    mockIntentFindOne.mockResolvedValue({
+      _id: {toString: () => 'intent-apple-1'},
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+      provider: 'apple',
+      target: 'movie',
+      productId: 'reeplay_movie_apple',
+      accountToken,
+      status: 'verified',
+      expiresAt: new Date(Date.now() + 60_000),
+    })
+    mockVerifyAppleSignedTransaction.mockResolvedValue({
+      transactionId: 'apple-transaction-1',
+      productId: 'reeplay_movie_apple',
+      appAccountToken: accountToken,
+      purchaseDate: Date.now(),
+      environment: 'Sandbox',
+    })
+    mockPurchaseFindOne.mockResolvedValue({
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+    })
+    mockEntitlementFindOne.mockResolvedValue(entitlement)
+
+    await expect(
+      StorePurchaseService.verifyAndGrant({
+        currentUser,
+        provider: 'apple',
+        productId: 'reeplay_movie_apple',
+        transactionId: 'apple-transaction-1',
+        purchaseToken: signedTransaction,
+        videoId: 'another-selected-video',
+      }),
+    ).resolves.toEqual({entitlement, duplicate: true})
+
+    expect(mockIntentFindOne).toHaveBeenCalledWith({
+      userId: 'user-1',
+      provider: 'apple',
+      accountToken,
+    })
+    expect(mockVerifyAppleSignedTransaction).toHaveBeenCalledWith(
+      signedTransaction,
       expect.anything(),
     )
   })

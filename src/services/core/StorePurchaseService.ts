@@ -52,6 +52,7 @@ const addAccessDays = (date: Date) => {
 }
 
 const PURCHASE_INTENT_LIFETIME_MS = 3 * 24 * 60 * 60 * 1000
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
 const accountHash = (userId: StringOrObjectId) =>
   crypto.createHash('sha256').update(userId.toString()).digest('hex')
@@ -64,6 +65,22 @@ const appleAccountToken = (userId: StringOrObjectId) => {
 }
 
 export class StorePurchaseService {
+  private static appleAccountTokenHint(signedTransactionInfo?: string) {
+    if (!signedTransactionInfo || signedTransactionInfo.length > 100_000) return undefined
+    const segments = signedTransactionInfo.split('.')
+    if (segments.length !== 3) return undefined
+    try {
+      const payload = JSON.parse(Buffer.from(segments[1], 'base64url').toString('utf8')) as {
+        appAccountToken?: unknown
+      }
+      return typeof payload.appAccountToken === 'string' && UUID_PATTERN.test(payload.appAccountToken)
+        ? payload.appAccountToken
+        : undefined
+    } catch {
+      return undefined
+    }
+  }
+
   private static productId(provider: StoreProvider, target: PurchaseTarget) {
     if (provider === 'apple') {
       return target === 'season' ? env.APPLE_SEASON_PRODUCT_ID : env.APPLE_MOVIE_PRODUCT_ID
@@ -195,33 +212,39 @@ export class StorePurchaseService {
     // builds that send only a transaction ID retain the server API fallback.
     if (signedTransactionInfo) {
       for (const candidate of [Environment.SANDBOX, Environment.PRODUCTION]) {
+        let payload
         try {
-          const payload = await verifyAppleSignedTransaction(signedTransactionInfo, candidate)
-          environment = candidate
-          if (payload.productId !== input.productId || payload.transactionId !== input.transactionId) {
-            throw new OperationalError('Apple purchase details do not match', 403)
-          }
-          if (payload.revocationDate) throw new OperationalError('Apple purchase was refunded', 403)
-          const expectedAccountToken =
-            input.expectedAppleAccountToken ?? appleAccountToken(input.currentUser._id)
-          if (payload.appAccountToken !== expectedAccountToken) {
-            throw new OperationalError('Apple purchase belongs to a different Reeplay order', 403)
-          }
-          if (!payload.purchaseDate) {
-            throw new OperationalError('Apple returned incomplete transaction information', 502)
-          }
-          return {
-            transactionId: payload.transactionId,
-            productId: payload.productId,
-            purchasedAt: new Date(payload.purchaseDate),
-            environment: payload.environment,
-            storefront: payload.storefront,
-            price: typeof payload.price === 'number' ? payload.price / 1000 : undefined,
-            currency: payload.currency,
-            raw: payload as Record<string, unknown>,
-          }
+          payload = await verifyAppleSignedTransaction(signedTransactionInfo, candidate)
         } catch (error) {
           if (error instanceof OperationalError && error.statusCode !== 400) throw error
+          continue
+        }
+
+        // Signature/environment selection is complete. Keep all business-rule
+        // failures outside the environment-probing catch so the client receives
+        // the real rejection instead of a misleading signature error.
+        environment = candidate
+        if (payload.productId !== input.productId || payload.transactionId !== input.transactionId) {
+          throw new OperationalError('Apple purchase details do not match', 403)
+        }
+        if (payload.revocationDate) throw new OperationalError('Apple purchase was refunded', 403)
+        const expectedAccountToken =
+          input.expectedAppleAccountToken ?? appleAccountToken(input.currentUser._id)
+        if (payload.appAccountToken !== expectedAccountToken) {
+          throw new OperationalError('Apple purchase belongs to a different Reeplay order', 403)
+        }
+        if (!payload.purchaseDate) {
+          throw new OperationalError('Apple returned incomplete transaction information', 502)
+        }
+        return {
+          transactionId: payload.transactionId,
+          productId: payload.productId,
+          purchasedAt: new Date(payload.purchaseDate),
+          environment: payload.environment,
+          storefront: payload.storefront,
+          price: typeof payload.price === 'number' ? payload.price / 1000 : undefined,
+          currency: payload.currency,
+          raw: payload as Record<string, unknown>,
         }
       }
       throw new OperationalError('Apple transaction signature could not be verified', 400)
@@ -438,6 +461,23 @@ export class StorePurchaseService {
 
     if (input.intentId) {
       purchaseIntent = await StorePurchaseIntentModel.findById(input.intentId)
+    } else if (input.provider === 'apple') {
+      // StoreKit may redeliver a completed transaction after the app restarts,
+      // when its in-memory intent ID is no longer available. The unverified JWS
+      // payload is used only to find the candidate order. verifyApple later
+      // validates the signature and requires the signed token to equal this
+      // exact order token before any entitlement is granted.
+      const accountTokenHint = this.appleAccountTokenHint(input.purchaseToken)
+      if (accountTokenHint) {
+        purchaseIntent = await StorePurchaseIntentModel.findOne({
+          userId: input.currentUser._id,
+          provider: 'apple',
+          accountToken: accountTokenHint,
+        })
+      }
+    }
+
+    if (purchaseIntent) {
       if (!purchaseIntent || purchaseIntent.userId.toString() !== input.currentUser._id.toString()) {
         throw new OperationalError('Purchase order was not found for this account', 404)
       }
@@ -449,6 +489,8 @@ export class StorePurchaseService {
       }
       videoId = purchaseIntent.videoId.toString()
       seasonId = purchaseIntent.seasonId?.toString()
+    } else if (input.intentId) {
+      throw new OperationalError('Purchase order was not found for this account', 404)
     }
 
     if (!videoId) throw new OperationalError('videoId is required', 400)
