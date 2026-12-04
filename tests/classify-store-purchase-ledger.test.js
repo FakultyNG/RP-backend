@@ -27,7 +27,7 @@ describe('store purchase ledger classification', () => {
     mockUpdateOne.mockResolvedValue({acknowledged: true})
   })
 
-  test('keeps test and production access windows separate and marks a second test purchase duplicate', async () => {
+  test('uses one cross-store access window while retaining each transaction environment', async () => {
     const firstPurchaseAt = new Date('2026-12-01T10:00:00.000Z')
     mockLean.mockResolvedValue([
       {
@@ -66,7 +66,7 @@ describe('store purchase ledger classification', () => {
       scanned: 3,
       production: 1,
       test: 2,
-      duplicates: 1,
+      duplicates: 2,
       updated: 3,
     })
 
@@ -83,7 +83,7 @@ describe('store purchase ledger classification', () => {
     expect(mockUpdateOne).toHaveBeenNthCalledWith(
       3,
       {_id: 'apple-production'},
-      {$set: {isTestTransaction: false, classification: 'sale'}},
+      {$set: {isTestTransaction: false, classification: 'duplicate-active-entitlement'}},
     )
   })
 })

@@ -36,13 +36,13 @@ export const classifyStorePurchaseLedger = async () => {
 
     let classification: 'sale' | 'duplicate-active-entitlement' = 'sale'
     if (purchase.status === 'verified') {
-      // Test and production ledgers are independent. A sandbox entitlement
-      // must never turn a later real customer payment into a duplicate sale.
+      // Entitlements belong to the Reeplay account, not to one storefront or
+      // environment. Test/production remains a financial reporting dimension,
+      // while the active-access window spans Apple and Google alike.
       const key = [
         purchase.userId.toString(),
         purchase.videoId.toString(),
         purchase.seasonId?.toString() ?? 'title',
-        isTestTransaction ? 'test' : 'production',
       ].join(':')
       const currentWindowEnd = activeWindows.get(key)
       if (currentWindowEnd && purchase.purchasedAt < currentWindowEnd) {
