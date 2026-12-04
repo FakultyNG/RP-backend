@@ -9,6 +9,8 @@ export type RevenueReportFilters = {
   provider?: 'all' | 'apple' | 'google'
   contentType?: 'all' | 'movie' | 'series' | 'music-video' | 'skit'
   status?: 'all' | 'verified' | 'revoked'
+  environment?: 'production' | 'test' | 'all'
+  classification?: 'sales' | 'duplicates' | 'all'
 }
 
 type MoneyTotals = {
@@ -28,6 +30,14 @@ type PricingEvidenceCounts = {
   confirmed: number
   regionalEstimate: number
   reference: number
+}
+
+type SettlementTotals = {
+  currency: string
+  customerGrossAmount: number
+  storeFeeAmount: number
+  taxAmount: number
+  netProceedsAmount: number
 }
 
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
@@ -75,6 +85,25 @@ const incrementEvidence = (counts: PricingEvidenceCounts, evidence: PricingEvide
   else counts.reference += 1
 }
 
+const addSettlement = (totals: SettlementTotals, settlement: Record<string, number>) => {
+  for (const key of [
+    'customerGrossAmount',
+    'storeFeeAmount',
+    'taxAmount',
+    'netProceedsAmount',
+  ] as const) {
+    totals[key] = roundMoney(totals[key] + Number(settlement[key] ?? 0))
+  }
+}
+
+const emptySettlement = (currency: string): SettlementTotals => ({
+  currency,
+  customerGrossAmount: 0,
+  storeFeeAmount: 0,
+  taxAmount: 0,
+  netProceedsAmount: 0,
+})
+
 const escapeCsv = (value: unknown) => {
   const text = String(value ?? '')
   const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
@@ -94,6 +123,15 @@ export class RevenueReconciliationService {
     if (filters.provider && filters.provider !== 'all') match.provider = filters.provider
     if (filters.status && filters.status !== 'all') match.status = filters.status
     else match.status = { $in: ['verified', 'revoked'] }
+    if (filters.environment === 'test') match.isTestTransaction = true
+    else if (!filters.environment || filters.environment === 'production') {
+      match.isTestTransaction = { $ne: true }
+    }
+    if (filters.classification === 'duplicates') {
+      match.classification = 'duplicate-active-entitlement'
+    } else if (!filters.classification || filters.classification === 'sales') {
+      match.classification = { $ne: 'duplicate-active-entitlement' }
+    }
     return match
   }
 
@@ -179,10 +217,13 @@ export class RevenueReconciliationService {
           transactionId: purchase.transactionId,
           storeOrderId: purchase.storeOrderId ?? null,
           environment: purchase.storeEnvironment ?? null,
+          isTestTransaction: purchase.isTestTransaction === true,
+          classification: purchase.classification ?? 'sale',
           storefront: purchase.storefront ?? null,
           purchasedAt: purchase.purchasedAt,
           currency,
           accounting,
+          settlement: purchase.settlement ?? null,
           pricingEvidence,
           estimated: accounting.source === 'historical-estimate',
         }
@@ -203,6 +244,8 @@ export class RevenueReconciliationService {
     const regionalEstimateTotalsByCurrency = new Map<string, MoneyTotals>()
     const referenceTotalsByCurrency = new Map<string, MoneyTotals>()
     const pricingEvidence = emptyEvidenceCounts()
+    const settlementTotalsByCurrency = new Map<string, SettlementTotals>()
+    let settledTransactions = 0
     const rows = new Map<string, any>()
     const buyers = new Set<string>()
 
@@ -247,6 +290,15 @@ export class RevenueReconciliationService {
         evidenceTotals.set(transaction.currency, evidenceTotal)
         incrementEvidence(pricingEvidence, transaction.pricingEvidence)
         incrementEvidence(row.pricingEvidence, transaction.pricingEvidence)
+        if (transaction.settlement?.currency) {
+          const settlementCurrency = transaction.settlement.currency.toUpperCase()
+          const settlementTotal =
+            settlementTotalsByCurrency.get(settlementCurrency) ??
+            emptySettlement(settlementCurrency)
+          addSettlement(settlementTotal, transaction.settlement)
+          settlementTotalsByCurrency.set(settlementCurrency, settlementTotal)
+          settledTransactions += 1
+        }
         const rowTotal =
           row.totalsByCurrency.get(transaction.currency) ?? emptyMoney(transaction.currency)
         addMoney(rowTotal, transaction.accounting)
@@ -278,6 +330,12 @@ export class RevenueReconciliationService {
         regionalEstimateTotalsByCurrency: Array.from(regionalEstimateTotalsByCurrency.values()),
         referenceTotalsByCurrency: Array.from(referenceTotalsByCurrency.values()),
         pricingEvidence,
+        settledTransactions,
+        settlementTotalsByCurrency: Array.from(settlementTotalsByCurrency.values()),
+      },
+      scope: {
+        environment: filters.environment ?? 'production',
+        classification: filters.classification ?? 'sales',
       },
       titles: titleRows,
     }
@@ -338,9 +396,13 @@ export class RevenueReconciliationService {
       'Transaction ID',
       'Order ID',
       'Environment',
+      'Financial scope',
+      'Ledger classification',
       'Storefront',
       'Pricing evidence',
       'Historical estimate',
+      'Settlement currency',
+      'Settled net proceeds',
     ]
     const rows = transactions.map(transaction => [
       transaction.purchasedAt,
@@ -362,9 +424,13 @@ export class RevenueReconciliationService {
       transaction.transactionId,
       transaction.storeOrderId ?? '',
       transaction.environment ?? '',
+      transaction.isTestTransaction ? 'test' : 'production',
+      transaction.classification,
       transaction.storefront ?? '',
       transaction.pricingEvidence,
       transaction.estimated ? 'yes' : 'no',
+      transaction.settlement?.currency ?? '',
+      transaction.settlement?.netProceedsAmount ?? '',
     ])
     return [headings, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n')
   }

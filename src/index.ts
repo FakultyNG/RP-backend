@@ -18,6 +18,7 @@ import { repairCategoryPositionIndex } from './migrations/repairCategoryPosition
 import { ensureCanonicalGenres } from './migrations/ensureCanonicalGenres'
 import { normalizeCustomerPreferences } from './migrations/normalizeCustomerPreferences'
 import { reconcileStorePurchasePrices } from './migrations/reconcileStorePurchasePrices'
+import { classifyStorePurchaseLedger } from './migrations/classifyStorePurchaseLedger'
 
 const { PORT } = env
 
@@ -68,6 +69,10 @@ connectMongoDB().then(async conn => {
     await runMaintenance('store purchase regional pricing', async () => {
       const summary = await reconcileStorePurchasePrices()
       console.log('Store purchase regional pricing complete', JSON.stringify(summary))
+    })
+    await runMaintenance('store purchase ledger classification', async () => {
+      const summary = await classifyStorePurchaseLedger()
+      console.log('Store purchase ledger classification complete', JSON.stringify(summary))
     })
     await runMaintenance('negative wallet balances', repairNegativeWalletBalances)
     await runMaintenance('view analytics', () => reconcileViewAnalytics({ ensureIndexes: true }))

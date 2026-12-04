@@ -95,6 +95,7 @@ const mockVideo = () => {
 describe('content-bound store purchase intents', () => {
   beforeEach(() => {
     jest.clearAllMocks()
+    mockEntitlementFindOne.mockResolvedValue(null)
     mockVideo()
     mockGetAccessToken.mockResolvedValue('publisher-token')
     mockRevenueCalculate.mockResolvedValue({
@@ -143,6 +144,24 @@ describe('content-bound store purchase intents', () => {
         productId: 'reeplay_movie_google',
       }),
     )
+  })
+
+  test('does not open another store order while content access is active', async () => {
+    mockEntitlementFindOne.mockResolvedValue({
+      _id: 'active-entitlement-1',
+      status: 'active',
+      accessEndsAt: new Date(Date.now() + 60_000),
+    })
+
+    await expect(
+      StorePurchaseService.createPurchaseIntent({
+        currentUser,
+        provider: 'google',
+        videoId: 'video-1',
+      }),
+    ).rejects.toThrow('Content access is already active')
+
+    expect(mockIntentCreate).not.toHaveBeenCalled()
   })
 
   test('creates a title-specific Apple account token for StoreKit recovery', async () => {
@@ -253,6 +272,64 @@ describe('content-bound store purchase intents', () => {
         purchaseToken: 'signed-storekit-jws',
       }),
     ).rejects.toThrow('Apple purchase belongs to a different Reeplay order')
+  })
+
+  test('records a cross-store purchase as a duplicate without extending active access', async () => {
+    const accountToken = crypto.randomUUID()
+    const saveIntent = jest.fn()
+    const activeEntitlement = {
+      _id: 'entitlement-active-1',
+      accessEndsAt: new Date(Date.now() + 60_000),
+    }
+    const savePurchase = jest.fn()
+    mockIntentFindById.mockResolvedValue({
+      _id: {toString: () => 'intent-apple-duplicate'},
+      userId: {toString: () => 'user-1'},
+      videoId: {toString: () => 'video-1'},
+      seasonId: null,
+      provider: 'apple',
+      target: 'movie',
+      productId: 'reeplay_movie_apple',
+      accountToken,
+      status: 'pending',
+      expiresAt: new Date(Date.now() + 60_000),
+      save: saveIntent,
+    })
+    mockVerifyAppleSignedTransaction.mockResolvedValue({
+      transactionId: 'apple-transaction-duplicate',
+      productId: 'reeplay_movie_apple',
+      appAccountToken: accountToken,
+      purchaseDate: Date.now(),
+      environment: 'Sandbox',
+    })
+    mockPurchaseFindOne.mockResolvedValue(null)
+    mockEntitlementFindOne.mockResolvedValue(activeEntitlement)
+    mockPurchaseCreate.mockResolvedValue({status: 'processing', save: savePurchase})
+
+    await expect(
+      StorePurchaseService.verifyAndGrant({
+        currentUser,
+        provider: 'apple',
+        intentId: 'intent-apple-duplicate',
+        productId: 'reeplay_movie_apple',
+        transactionId: 'apple-transaction-duplicate',
+        purchaseToken: 'signed-storekit-jws',
+      }),
+    ).resolves.toEqual({
+      entitlement: activeEntitlement,
+      duplicate: true,
+      duplicateActiveEntitlement: true,
+    })
+
+    expect(mockPurchaseCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        classification: 'duplicate-active-entitlement',
+        isTestTransaction: true,
+      }),
+    )
+    expect(mockEntitlementFindOneAndUpdate).not.toHaveBeenCalled()
+    expect(savePurchase).toHaveBeenCalled()
+    expect(saveIntent).toHaveBeenCalled()
   })
 
   test('recovers an Apple purchase intent from its signed account-token hint after restart', async () => {

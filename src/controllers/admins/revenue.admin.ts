@@ -10,6 +10,7 @@ import { Catch } from '../../utils/Catch'
 import { GetDefined } from '../../utils/GetDefined'
 import { sendResponse } from '../../utils/responder'
 import { reconcileStorePurchasePrices } from '../../migrations/reconcileStorePurchasePrices'
+import { classifyStorePurchaseLedger } from '../../migrations/classifyStorePurchaseLedger'
 
 const filtersFromQuery = (query: Record<string, unknown>): RevenueReportFilters => ({
   days: Number(query.days ?? 30),
@@ -23,6 +24,14 @@ const filtersFromQuery = (query: Record<string, unknown>): RevenueReportFilters 
       : 'all',
   status:
     typeof query.status === 'string' ? (query.status as RevenueReportFilters['status']) : 'all',
+  environment:
+    typeof query.environment === 'string'
+      ? (query.environment as RevenueReportFilters['environment'])
+      : 'production',
+  classification:
+    typeof query.classification === 'string'
+      ? (query.classification as RevenueReportFilters['classification'])
+      : 'sales',
 })
 
 export class AdminRevenueController {
@@ -78,10 +87,12 @@ export class AdminRevenueController {
   })
 
   static reconcilePricing = Catch.async(async (_, res) => {
+    const pricing = await reconcileStorePurchasePrices()
+    const ledger = await classifyStorePurchaseLedger()
     sendResponse({
       res,
       message: 'Storefront pricing reconciliation completed',
-      data: await reconcileStorePurchasePrices(),
+      data: { ...pricing, ledger },
     })
   })
 }

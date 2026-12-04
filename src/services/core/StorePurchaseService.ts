@@ -60,6 +60,13 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3
 const accountHash = (userId: StringOrObjectId) =>
   crypto.createHash('sha256').update(userId.toString()).digest('hex')
 
+const isTestStoreTransaction = (provider: StoreProvider, environment?: string) => {
+  if (!environment) return false
+  return provider === 'apple'
+    ? /sandbox|test/i.test(environment)
+    : /^test$/i.test(environment)
+}
+
 const appleAccountToken = (userId: StringOrObjectId) => {
   const hex = accountHash(userId).slice(0, 32).split('')
   hex[12] = '4'
@@ -68,6 +75,24 @@ const appleAccountToken = (userId: StringOrObjectId) => {
 }
 
 export class StorePurchaseService {
+  private static activeEntitlement({
+    userId,
+    videoId,
+    seasonId,
+  }: {
+    userId: StringOrObjectId
+    videoId: StringOrObjectId
+    seasonId?: StringOrObjectId | null
+  }) {
+    return ContentEntitlementModel.findOne({
+      userId,
+      videoId,
+      seasonId: seasonId ?? null,
+      status: 'active',
+      accessEndsAt: { $gt: new Date() },
+    })
+  }
+
   private static appleAccountTokenHint(signedTransactionInfo?: string) {
     if (!signedTransactionInfo || signedTransactionInfo.length > 100_000) return undefined
     const segments = signedTransactionInfo.split('.')
@@ -163,6 +188,14 @@ export class StorePurchaseService {
   }) => {
     denyGuestUser(currentUser)
     const { video, season, target } = await this.resolveTarget(videoId, seasonId)
+    const activeEntitlement = await this.activeEntitlement({
+      userId: currentUser._id,
+      videoId: video._id,
+      seasonId: season?._id,
+    })
+    if (activeEntitlement) {
+      throw new OperationalError('Content access is already active', 409)
+    }
     const productId = this.productId(provider, target)
     const expiresAt = new Date(Date.now() + PURCHASE_INTENT_LIFETIME_MS)
     const accountToken = provider === 'apple' ? crypto.randomUUID() : undefined
@@ -451,10 +484,8 @@ export class StorePurchaseService {
       videoId,
       seasonId: seasonId ?? null,
     })
-    const startsFrom = existing?.status === 'active' && existing.accessEndsAt > now
-      ? existing.accessEndsAt
-      : now
-    const accessEndsAt = addAccessDays(startsFrom)
+    if (existing?.status === 'active' && existing.accessEndsAt > now) return existing
+    const accessEndsAt = addAccessDays(now)
     return ContentEntitlementModel.findOneAndUpdate(
       { userId: currentUser._id, videoId, seasonId: seasonId ?? null },
       {
@@ -598,6 +629,12 @@ export class StorePurchaseService {
       pricingSource:
         transaction.pricingSource ?? (transaction.price === undefined ? 'reference' : 'store'),
     })
+    const activeEntitlement = await this.activeEntitlement({
+      userId: input.currentUser._id,
+      videoId,
+      seasonId: season?._id,
+    })
+    const classification = activeEntitlement ? 'duplicate-active-entitlement' : 'sale'
     const purchase = await StorePurchaseModel.create({
       userId: input.currentUser._id,
       purchaseIntentId: purchaseIntent?._id,
@@ -614,6 +651,8 @@ export class StorePurchaseService {
       storeEnvironment: transaction.environment,
       storeOrderId: transaction.orderId,
       storefront: transaction.storefront,
+      isTestTransaction: isTestStoreTransaction(input.provider, transaction.environment),
+      classification,
       price: grossAmount,
       currency,
       target,
@@ -624,6 +663,22 @@ export class StorePurchaseService {
       rawStorePayload: transaction.raw,
     })
     try {
+      if (activeEntitlement) {
+        purchase.status = 'verified'
+        purchase.verifiedAt = new Date()
+        await purchase.save()
+        if (purchaseIntent) {
+          purchaseIntent.status = 'verified'
+          purchaseIntent.transactionId = transaction.transactionId
+          purchaseIntent.verifiedAt = new Date()
+          await purchaseIntent.save()
+        }
+        return {
+          entitlement: activeEntitlement,
+          duplicate: true,
+          duplicateActiveEntitlement: true,
+        }
+      }
       const entitlement = await this.grantEntitlement({
         ...input,
         videoId,
