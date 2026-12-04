@@ -56,7 +56,7 @@ export class RevenueAccountingService {
     grossAmount: number
     provider: RevenueProvider
     source?: 'purchase' | 'historical-estimate'
-    pricingSource: 'store' | 'reference'
+    pricingSource: 'store' | 'regional-catalog' | 'reference'
   }) => {
     const settings = await this.getSettings()
     const gross = roundMoney(Math.max(0, grossAmount))

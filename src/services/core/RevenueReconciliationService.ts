@@ -22,6 +22,14 @@ type MoneyTotals = {
   distributorAmount: number
 }
 
+type PricingEvidence = 'store-confirmed' | 'regional-estimate' | 'reference'
+
+type PricingEvidenceCounts = {
+  confirmed: number
+  regionalEstimate: number
+  reference: number
+}
+
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
 
 const addMoney = (totals: MoneyTotals, accounting: Record<string, number>) => {
@@ -48,6 +56,24 @@ const emptyMoney = (currency: string): MoneyTotals => ({
   contentOwnerAmount: 0,
   distributorAmount: 0,
 })
+
+const emptyEvidenceCounts = (): PricingEvidenceCounts => ({
+  confirmed: 0,
+  regionalEstimate: 0,
+  reference: 0,
+})
+
+const evidenceFor = (pricingSource?: string): PricingEvidence => {
+  if (pricingSource === 'store') return 'store-confirmed'
+  if (pricingSource === 'regional-catalog') return 'regional-estimate'
+  return 'reference'
+}
+
+const incrementEvidence = (counts: PricingEvidenceCounts, evidence: PricingEvidence) => {
+  if (evidence === 'store-confirmed') counts.confirmed += 1
+  else if (evidence === 'regional-estimate') counts.regionalEstimate += 1
+  else counts.reference += 1
+}
 
 const escapeCsv = (value: unknown) => {
   const text = String(value ?? '')
@@ -111,7 +137,10 @@ export class RevenueReconciliationService {
         )
         const estimatedAccounting = {
           source: 'historical-estimate',
-          pricingSource: purchase.price === undefined ? 'reference' : 'store',
+          pricingSource:
+            purchase.provider === 'apple' && purchase.price !== undefined && purchase.currency
+              ? 'store'
+              : 'reference',
           grossAmount,
           taxAmount,
           storeFeeAmount,
@@ -129,6 +158,7 @@ export class RevenueReconciliationService {
         }
         const accounting =
           purchase.accounting?.grossAmount !== undefined ? purchase.accounting : estimatedAccounting
+        const pricingEvidence = evidenceFor(accounting.pricingSource)
 
         return {
           id: purchase._id.toString(),
@@ -149,9 +179,11 @@ export class RevenueReconciliationService {
           transactionId: purchase.transactionId,
           storeOrderId: purchase.storeOrderId ?? null,
           environment: purchase.storeEnvironment ?? null,
+          storefront: purchase.storefront ?? null,
           purchasedAt: purchase.purchasedAt,
           currency,
           accounting,
+          pricingEvidence,
           estimated: accounting.source === 'historical-estimate',
         }
       })
@@ -167,6 +199,10 @@ export class RevenueReconciliationService {
   static overview = async (filters: RevenueReportFilters) => {
     const transactions = await this.materialize(filters)
     const totalsByCurrency = new Map<string, MoneyTotals>()
+    const confirmedTotalsByCurrency = new Map<string, MoneyTotals>()
+    const regionalEstimateTotalsByCurrency = new Map<string, MoneyTotals>()
+    const referenceTotalsByCurrency = new Map<string, MoneyTotals>()
+    const pricingEvidence = emptyEvidenceCounts()
     const rows = new Map<string, any>()
     const buyers = new Set<string>()
 
@@ -182,7 +218,9 @@ export class RevenueReconciliationService {
           uniqueBuyers: new Set<string>(),
           providers: { apple: 0, google: 0 },
           totalsByCurrency: new Map<string, MoneyTotals>(),
+          pricingEvidence: emptyEvidenceCounts(),
           hasHistoricalEstimates: false,
+          hasUnconfirmedPricing: false,
         })
       }
       const row = rows.get(key)
@@ -197,12 +235,25 @@ export class RevenueReconciliationService {
         const total = totalsByCurrency.get(transaction.currency) ?? emptyMoney(transaction.currency)
         addMoney(total, transaction.accounting)
         totalsByCurrency.set(transaction.currency, total)
+        const evidenceTotals =
+          transaction.pricingEvidence === 'store-confirmed'
+            ? confirmedTotalsByCurrency
+            : transaction.pricingEvidence === 'regional-estimate'
+              ? regionalEstimateTotalsByCurrency
+              : referenceTotalsByCurrency
+        const evidenceTotal =
+          evidenceTotals.get(transaction.currency) ?? emptyMoney(transaction.currency)
+        addMoney(evidenceTotal, transaction.accounting)
+        evidenceTotals.set(transaction.currency, evidenceTotal)
+        incrementEvidence(pricingEvidence, transaction.pricingEvidence)
+        incrementEvidence(row.pricingEvidence, transaction.pricingEvidence)
         const rowTotal =
           row.totalsByCurrency.get(transaction.currency) ?? emptyMoney(transaction.currency)
         addMoney(rowTotal, transaction.accounting)
         row.totalsByCurrency.set(transaction.currency, rowTotal)
+        row.hasHistoricalEstimates ||= transaction.estimated
+        row.hasUnconfirmedPricing ||= transaction.pricingEvidence !== 'store-confirmed'
       }
-      row.hasHistoricalEstimates ||= transaction.estimated
     }
 
     const titleRows = Array.from(rows.values())
@@ -223,6 +274,10 @@ export class RevenueReconciliationService {
         uniqueBuyers: buyers.size,
         purchasedTitles: titleRows.filter(row => row.purchases > 0).length,
         totalsByCurrency: Array.from(totalsByCurrency.values()),
+        confirmedTotalsByCurrency: Array.from(confirmedTotalsByCurrency.values()),
+        regionalEstimateTotalsByCurrency: Array.from(regionalEstimateTotalsByCurrency.values()),
+        referenceTotalsByCurrency: Array.from(referenceTotalsByCurrency.values()),
+        pricingEvidence,
       },
       titles: titleRows,
     }
@@ -283,6 +338,8 @@ export class RevenueReconciliationService {
       'Transaction ID',
       'Order ID',
       'Environment',
+      'Storefront',
+      'Pricing evidence',
       'Historical estimate',
     ]
     const rows = transactions.map(transaction => [
@@ -305,6 +362,8 @@ export class RevenueReconciliationService {
       transaction.transactionId,
       transaction.storeOrderId ?? '',
       transaction.environment ?? '',
+      transaction.storefront ?? '',
+      transaction.pricingEvidence,
       transaction.estimated ? 'yes' : 'no',
     ])
     return [headings, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n')

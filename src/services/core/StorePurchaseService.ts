@@ -12,6 +12,7 @@ import { LoggedInUser, StringOrObjectId } from '../../types'
 import { denyGuestUser } from '../../utils/denyGuestUser'
 import { OperationalError } from '../../utils/OperationalError'
 import { RevenueAccountingService } from './RevenueAccountingService'
+import { GooglePlayCatalogPricingService } from './GooglePlayCatalogPricingService'
 import {
   verifyAppleSignedNotification,
   verifyAppleSignedTransaction,
@@ -43,6 +44,7 @@ type VerifiedStoreTransaction = {
   storefront?: string
   price?: number
   currency?: string
+  pricingSource?: 'store' | 'regional-catalog' | 'reference'
   raw: Record<string, unknown>
 }
 
@@ -245,6 +247,8 @@ export class StorePurchaseService {
           storefront: payload.storefront,
           price: typeof payload.price === 'number' ? payload.price / 1000 : undefined,
           currency: payload.currency,
+          pricingSource:
+            typeof payload.price === 'number' && payload.currency ? 'store' : 'reference',
           raw: payload as Record<string, unknown>,
         }
       }
@@ -299,6 +303,8 @@ export class StorePurchaseService {
       storefront: payload.storefront,
       price: typeof payload.price === 'number' ? payload.price / 1000 : undefined,
       currency: payload.currency,
+      pricingSource:
+        typeof payload.price === 'number' && payload.currency ? 'store' : 'reference',
       raw: payload as Record<string, unknown>,
     }
   }
@@ -371,6 +377,11 @@ export class StorePurchaseService {
         throw new OperationalError('Google Play purchase is missing its content order', 409)
       }
     }
+    const regionalPrice = await GooglePlayCatalogPricingService.getRegionalPrice({
+      productId: input.productId,
+      regionCode: payload.regionCode,
+      accessToken,
+    })
     return {
       transactionId: payload.orderId ?? crypto.createHash('sha256').update(input.purchaseToken).digest('hex'),
       orderId: payload.orderId,
@@ -378,6 +389,9 @@ export class StorePurchaseService {
       purchasedAt: new Date(Number(payload.purchaseTimeMillis)),
       environment: payload.purchaseType === 0 ? 'Test' : 'Production',
       storefront: payload.regionCode,
+      price: regionalPrice?.amount,
+      currency: regionalPrice?.currency,
+      pricingSource: regionalPrice ? 'regional-catalog' : 'reference',
       raw: payload,
     }
   }
@@ -581,7 +595,8 @@ export class StorePurchaseService {
     const accounting = await RevenueAccountingService.calculate({
       grossAmount,
       provider: input.provider,
-      pricingSource: transaction.price === undefined ? 'reference' : 'store',
+      pricingSource:
+        transaction.pricingSource ?? (transaction.price === undefined ? 'reference' : 'store'),
     })
     const purchase = await StorePurchaseModel.create({
       userId: input.currentUser._id,

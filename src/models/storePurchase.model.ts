@@ -3,7 +3,11 @@ import { HydratedDocumentFromSchema, InferSchemaType, Schema, model } from 'mong
 const accountingSchema = new Schema(
   {
     source: { type: String, enum: ['purchase', 'historical-estimate'], default: 'purchase' },
-    pricingSource: { type: String, enum: ['store', 'reference'], default: 'reference' },
+    pricingSource: {
+      type: String,
+      enum: ['store', 'regional-catalog', 'reference'],
+      default: 'reference',
+    },
     grossAmount: Number,
     taxAmount: Number,
     storeFeeAmount: Number,

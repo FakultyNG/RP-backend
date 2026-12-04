@@ -9,6 +9,7 @@ import {
 import { Catch } from '../../utils/Catch'
 import { GetDefined } from '../../utils/GetDefined'
 import { sendResponse } from '../../utils/responder'
+import { reconcileStorePurchasePrices } from '../../migrations/reconcileStorePurchasePrices'
 
 const filtersFromQuery = (query: Record<string, unknown>): RevenueReportFilters => ({
   days: Number(query.days ?? 30),
@@ -73,6 +74,14 @@ export class AdminRevenueController {
       res,
       message: 'Revenue settings updated successfully',
       data: await RevenueAccountingService.updateSettings(input, currentUser.id),
+    })
+  })
+
+  static reconcilePricing = Catch.async(async (_, res) => {
+    sendResponse({
+      res,
+      message: 'Storefront pricing reconciliation completed',
+      data: await reconcileStorePurchasePrices(),
     })
   })
 }

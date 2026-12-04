@@ -17,6 +17,7 @@ import { migrateRailwayHls } from './migrations/migrateRailwayHls'
 import { repairCategoryPositionIndex } from './migrations/repairCategoryPositionIndex'
 import { ensureCanonicalGenres } from './migrations/ensureCanonicalGenres'
 import { normalizeCustomerPreferences } from './migrations/normalizeCustomerPreferences'
+import { reconcileStorePurchasePrices } from './migrations/reconcileStorePurchasePrices'
 
 const { PORT } = env
 
@@ -64,6 +65,10 @@ connectMongoDB().then(async conn => {
     await runMaintenance('category placement position index', repairCategoryPositionIndex)
     await runMaintenance('canonical genre catalogue', ensureCanonicalGenres)
     await runMaintenance('customer preference defaults', normalizeCustomerPreferences)
+    await runMaintenance('store purchase regional pricing', async () => {
+      const summary = await reconcileStorePurchasePrices()
+      console.log('Store purchase regional pricing complete', JSON.stringify(summary))
+    })
     await runMaintenance('negative wallet balances', repairNegativeWalletBalances)
     await runMaintenance('view analytics', () => reconcileViewAnalytics({ ensureIndexes: true }))
 
