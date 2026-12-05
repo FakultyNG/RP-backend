@@ -19,6 +19,7 @@ import { ensureCanonicalGenres } from './migrations/ensureCanonicalGenres'
 import { normalizeCustomerPreferences } from './migrations/normalizeCustomerPreferences'
 import { reconcileStorePurchasePrices } from './migrations/reconcileStorePurchasePrices'
 import { classifyStorePurchaseLedger } from './migrations/classifyStorePurchaseLedger'
+import { auditMediaIntegrity } from './migrations/auditMediaIntegrity'
 
 const { PORT } = env
 
@@ -82,6 +83,10 @@ connectMongoDB().then(async conn => {
       if (summary) {
         console.log('Railway HLS migration complete', JSON.stringify(summary))
       }
+    }
+
+    if (process.env.RUN_MEDIA_INTEGRITY_AUDIT === 'true') {
+      await runMaintenance('media integrity audit', auditMediaIntegrity)
     }
   })()
 })
