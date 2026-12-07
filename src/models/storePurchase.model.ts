@@ -8,6 +8,7 @@ const accountingSchema = new Schema(
       enum: ['store', 'regional-catalog', 'reference'],
       default: 'reference',
     },
+    currency: { type: String, uppercase: true },
     grossAmount: Number,
     taxAmount: Number,
     storeFeeAmount: Number,

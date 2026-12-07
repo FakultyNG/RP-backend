@@ -2,8 +2,11 @@ import env from '../../env'
 import { isValidObjectId } from 'mongoose'
 import { StorePurchaseModel } from '../../models/storePurchase.model'
 import { OperationalError } from '../../utils/OperationalError'
-import { RevenueAccountingService } from './RevenueAccountingService'
-import { ProviderStatementTransactionModel } from '../../models/providerStatementTransaction.model'
+import {
+  GOOGLE_NAIRA_MOVIE_REVENUE,
+  isGoogleNairaMoviePurchase,
+  RevenueAccountingService,
+} from './RevenueAccountingService'
 
 export type RevenueReportFilters = {
   days?: number
@@ -39,15 +42,6 @@ type SettlementTotals = {
   storeFeeAmount: number
   taxAmount: number
   netProceedsAmount: number
-}
-
-type StatementTotals = {
-  currency: string
-  grossCredits: number
-  storeFees: number
-  taxes: number
-  adjustments: number
-  netAmount: number
 }
 
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
@@ -114,15 +108,6 @@ const emptySettlement = (currency: string): SettlementTotals => ({
   netProceedsAmount: 0,
 })
 
-const emptyStatement = (currency: string): StatementTotals => ({
-  currency,
-  grossCredits: 0,
-  storeFees: 0,
-  taxes: 0,
-  adjustments: 0,
-  netAmount: 0,
-})
-
 const escapeCsv = (value: unknown) => {
   const text = String(value ?? '')
   const safeText = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text
@@ -178,17 +163,29 @@ export class RevenueReconciliationService {
         const contentType = purchase.contentType ?? video?.type ?? 'movie'
         const title = purchase.contentTitle ?? video?.title ?? 'Removed content'
         const seasonNumber = purchase.seasonNumber ?? season?.serial_number ?? null
-        const currency = (purchase.currency || 'USD').toUpperCase()
+        const useGoogleNairaMovieRevenue = isGoogleNairaMoviePurchase({
+          provider: purchase.provider,
+          target: purchase.target ?? (purchase.seasonId ? 'season' : 'movie'),
+          amount: purchase.price,
+          currency: purchase.currency,
+        })
+        const currency = (
+          useGoogleNairaMovieRevenue ? 'USD' : purchase.accounting?.currency || purchase.currency || 'USD'
+        ).toUpperCase()
         const fallbackGross = purchase.seasonId
           ? env.PREMIUM_SEASON_PRICE_USD
           : env.PREMIUM_MOVIE_PRICE_USD
-        const grossAmount = Number(purchase.price ?? fallbackGross)
+        const grossAmount = useGoogleNairaMovieRevenue
+          ? GOOGLE_NAIRA_MOVIE_REVENUE.accountingGrossUsd
+          : Number(purchase.price ?? fallbackGross)
         const storeFeePercent =
           purchase.provider === 'apple'
             ? settings.appleStoreFeePercent
             : settings.googleStoreFeePercent
         const taxAmount = roundMoney(grossAmount * (settings.taxPercent / 100))
-        const storeFeeAmount = roundMoney(grossAmount * (storeFeePercent / 100))
+        const storeFeeAmount = useGoogleNairaMovieRevenue
+          ? GOOGLE_NAIRA_MOVIE_REVENUE.accountingFeeUsd
+          : roundMoney(grossAmount * (storeFeePercent / 100))
         const distributableAmount = roundMoney(
           Math.max(0, grossAmount - taxAmount - storeFeeAmount),
         )
@@ -212,9 +209,18 @@ export class RevenueReconciliationService {
           reeplayPercent: settings.reeplayPercent,
           contentOwnerPercent: settings.contentOwnerPercent,
           distributorPercent: settings.distributorPercent,
+          currency,
         }
         const accounting =
-          purchase.accounting?.grossAmount !== undefined ? purchase.accounting : estimatedAccounting
+          useGoogleNairaMovieRevenue
+            ? {
+                ...estimatedAccounting,
+                source: purchase.accounting?.source ?? 'purchase',
+                pricingSource: purchase.accounting?.pricingSource ?? 'regional-catalog',
+              }
+            : purchase.accounting?.grossAmount !== undefined
+              ? purchase.accounting
+              : estimatedAccounting
         const pricingEvidence = evidenceFor(accounting.pricingSource)
 
         return {
@@ -256,30 +262,8 @@ export class RevenueReconciliationService {
       )
   }
 
-  private static statementLedger = async (filters: RevenueReportFilters) => {
-    const days = normalizeDays(filters.days)
-    const match: Record<string, unknown> = {
-      transactionDate: { $gte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) },
-    }
-    if (filters.provider && filters.provider !== 'all') match.provider = filters.provider
-    if (filters.environment === 'test') match.isTestTransaction = true
-    else if (!filters.environment || filters.environment === 'production') {
-      match.isTestTransaction = { $ne: true }
-    }
-    if (filters.contentType && filters.contentType !== 'all') {
-      match.contentScope = filters.contentType === 'series' ? 'season' : filters.contentType
-    }
-
-    return ProviderStatementTransactionModel.find(match)
-      .sort({ transactionDate: -1, amount: 1 })
-      .lean()
-  }
-
   static overview = async (filters: RevenueReportFilters) => {
-    const [transactions, statementEntries] = await Promise.all([
-      this.materialize(filters),
-      this.statementLedger(filters),
-    ])
+    const transactions = await this.materialize(filters)
     const totalsByCurrency = new Map<string, MoneyTotals>()
     const confirmedTotalsByCurrency = new Map<string, MoneyTotals>()
     const regionalEstimateTotalsByCurrency = new Map<string, MoneyTotals>()
@@ -289,19 +273,6 @@ export class RevenueReconciliationService {
     let settledTransactions = 0
     const rows = new Map<string, any>()
     const buyers = new Set<string>()
-    const statementTotalsByCurrency = new Map<string, StatementTotals>()
-
-    for (const entry of statementEntries) {
-      const currency = entry.currency.toUpperCase()
-      const total = statementTotalsByCurrency.get(currency) ?? emptyStatement(currency)
-      const amount = roundMoney(entry.amount)
-      if (entry.entryType === 'gross-credit') total.grossCredits = roundMoney(total.grossCredits + amount)
-      else if (entry.entryType === 'store-fee') total.storeFees = roundMoney(total.storeFees + amount)
-      else if (entry.entryType === 'tax') total.taxes = roundMoney(total.taxes + amount)
-      else total.adjustments = roundMoney(total.adjustments + amount)
-      total.netAmount = roundMoney(total.netAmount + amount)
-      statementTotalsByCurrency.set(currency, total)
-    }
 
     for (const transaction of transactions) {
       const key = transaction.videoId
@@ -386,26 +357,12 @@ export class RevenueReconciliationService {
         pricingEvidence,
         settledTransactions,
         settlementTotalsByCurrency: Array.from(settlementTotalsByCurrency.values()),
-        statementTotalsByCurrency: Array.from(statementTotalsByCurrency.values()),
       },
       scope: {
         environment: filters.environment ?? 'production',
         classification: filters.classification ?? 'sales',
       },
       titles: titleRows,
-      statementEntries: statementEntries.map(entry => ({
-        id: entry._id.toString(),
-        provider: entry.provider,
-        transactionDate: entry.transactionDate,
-        description: entry.description,
-        amount: entry.amount,
-        currency: entry.currency,
-        entryType: entry.entryType,
-        contentScope: entry.contentScope,
-        isTestTransaction: entry.isTestTransaction,
-        source: entry.source,
-        note: entry.note,
-      })),
     }
   }
 
@@ -471,8 +428,6 @@ export class RevenueReconciliationService {
       'Historical estimate',
       'Settlement currency',
       'Settled net proceeds',
-      'Statement entry type',
-      'Statement amount',
     ]
     const rows = transactions.map(transaction => [
       transaction.purchasedAt,
@@ -501,35 +456,7 @@ export class RevenueReconciliationService {
       transaction.estimated ? 'yes' : 'no',
       transaction.settlement?.currency ?? '',
       transaction.settlement?.netProceedsAmount ?? '',
-      '',
-      '',
     ])
-    const statementRows = (await this.statementLedger(filters)).map(entry => [
-      entry.transactionDate,
-      entry.description,
-      entry.contentScope,
-      '',
-      '',
-      '',
-      entry.provider,
-      '',
-      entry.currency,
-      '', '', '', '', '', '', '',
-      entry.externalReference,
-      '',
-      '',
-      entry.isTestTransaction ? 'test' : 'production',
-      'statement-ledger',
-      '',
-      'store-confirmed',
-      'no',
-      entry.currency,
-      '',
-      entry.entryType,
-      entry.amount,
-    ])
-    return [headings, ...rows, ...statementRows]
-      .map(row => row.map(escapeCsv).join(','))
-      .join('\n')
+    return [headings, ...rows].map(row => row.map(escapeCsv).join(',')).join('\n')
   }
 }

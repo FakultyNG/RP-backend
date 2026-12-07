@@ -13,6 +13,29 @@ export type RevenueSettingsInput = {
 
 export type RevenueProvider = 'apple' | 'google'
 
+export const GOOGLE_NAIRA_MOVIE_REVENUE = {
+  customerPrice: 350,
+  customerCurrency: 'NGN',
+  accountingGrossUsd: 0.23,
+  accountingFeeUsd: 0.04,
+} as const
+
+export const isGoogleNairaMoviePurchase = ({
+  provider,
+  target,
+  amount,
+  currency,
+}: {
+  provider: string
+  target?: string | null
+  amount?: number | null
+  currency?: string | null
+}) =>
+  provider === 'google' &&
+  target === 'movie' &&
+  Number(amount) === GOOGLE_NAIRA_MOVIE_REVENUE.customerPrice &&
+  currency?.toUpperCase() === GOOGLE_NAIRA_MOVIE_REVENUE.customerCurrency
+
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
 
 export class RevenueAccountingService {
@@ -52,23 +75,31 @@ export class RevenueAccountingService {
     provider,
     source = 'purchase',
     pricingSource,
+    currency,
+    storeFeeAmountOverride,
   }: {
     grossAmount: number
     provider: RevenueProvider
     source?: 'purchase' | 'historical-estimate'
     pricingSource: 'store' | 'regional-catalog' | 'reference'
+    currency?: string
+    storeFeeAmountOverride?: number
   }) => {
     const settings = await this.getSettings()
     const gross = roundMoney(Math.max(0, grossAmount))
     const storeFeePercent =
       provider === 'apple' ? settings.appleStoreFeePercent : settings.googleStoreFeePercent
     const taxAmount = roundMoney(gross * (settings.taxPercent / 100))
-    const storeFeeAmount = roundMoney(gross * (storeFeePercent / 100))
+    const storeFeeAmount =
+      storeFeeAmountOverride === undefined
+        ? roundMoney(gross * (storeFeePercent / 100))
+        : roundMoney(Math.max(0, storeFeeAmountOverride))
     const distributableAmount = roundMoney(Math.max(0, gross - taxAmount - storeFeeAmount))
 
     return {
       source,
       pricingSource,
+      currency: currency?.toUpperCase(),
       grossAmount: gross,
       taxAmount,
       storeFeeAmount,

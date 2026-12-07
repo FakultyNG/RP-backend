@@ -20,7 +20,7 @@ import { normalizeCustomerPreferences } from './migrations/normalizeCustomerPref
 import { reconcileStorePurchasePrices } from './migrations/reconcileStorePurchasePrices'
 import { classifyStorePurchaseLedger } from './migrations/classifyStorePurchaseLedger'
 import { auditMediaIntegrity } from './migrations/auditMediaIntegrity'
-import { seedGooglePlayMovieTestStatement } from './migrations/seedGooglePlayMovieTestStatement'
+import { normalizeGoogleMovieRevenue } from './migrations/normalizeGoogleMovieRevenue'
 
 const { PORT } = env
 
@@ -72,9 +72,9 @@ connectMongoDB().then(async conn => {
       const summary = await reconcileStorePurchasePrices()
       console.log('Store purchase regional pricing complete', JSON.stringify(summary))
     })
-    await runMaintenance('Google Play movie test statement', async () => {
-      const summary = await seedGooglePlayMovieTestStatement()
-      console.log('Google Play movie test statement complete', JSON.stringify(summary))
+    await runMaintenance('Google Play movie revenue normalization', async () => {
+      const summary = await normalizeGoogleMovieRevenue()
+      console.log('Google Play movie revenue normalization complete', JSON.stringify(summary))
     })
     await runMaintenance('store purchase ledger classification', async () => {
       const summary = await classifyStorePurchaseLedger()
