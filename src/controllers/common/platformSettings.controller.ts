@@ -62,6 +62,38 @@ export class PlatformSettingsController {
     })
   })
 
+  static getSplashSound = Catch.async(async (_, res) => {
+    sendResponse({
+      res,
+      data: await PlatformSettingsService.getSplashSound(),
+      message: 'Splash sound setting fetched',
+    })
+  })
+
+  static setSplashSoundEnabled = Catch.async(async ({ body }, res) => {
+    sendResponse({
+      res,
+      data: await PlatformSettingsService.setSplashSoundEnabled(body.enabled),
+      message: body.enabled ? 'Splash sound is on' : 'Splash sound is off',
+    })
+  })
+
+  static updateSplashSound = Catch.async(async (req, res) => {
+    sendResponse({
+      res,
+      data: await PlatformSettingsService.updateSplashSound(req.file),
+      message: 'Splash sound updated',
+    })
+  })
+
+  static restoreBundledSplashSound = Catch.async(async (_, res) => {
+    sendResponse({
+      res,
+      data: await PlatformSettingsService.restoreBundledSplashSound(),
+      message: 'Bundled splash sound restored',
+    })
+  })
+
   static requireLiveAccess = Catch.async(async (_, __, next) => {
     const { enabled } = await PlatformSettingsService.getLiveAccess()
     if (!enabled) throw new OperationalError('Live is currently unavailable', 404)

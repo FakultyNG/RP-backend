@@ -1,4 +1,5 @@
 import { InferSchemaType, Schema, model } from 'mongoose'
+import { PhotoSchema } from './commonSchema'
 
 const schema = new Schema(
   {
@@ -27,6 +28,23 @@ const schema = new Schema(
       type: Boolean,
       default: true,
       required: true,
+    },
+    splashSoundEnabled: {
+      type: Boolean,
+      default: true,
+      required: true,
+    },
+    splashSound: {
+      type: PhotoSchema,
+      default: null,
+    },
+    splashSoundName: {
+      type: String,
+      default: null,
+    },
+    splashSoundUpdatedAt: {
+      type: Date,
+      default: null,
     },
     liveUpdatedBy: {
       type: Schema.Types.ObjectId,

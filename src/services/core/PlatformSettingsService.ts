@@ -1,6 +1,10 @@
 import { PlatformSettingsModel } from '../../models/platformSettings.model'
 import { Password } from '../../utils/Password'
 import { StringOrObjectId } from '../../types'
+import { MulterFile } from '../../types'
+import { MediaAccess } from '../media-access'
+import { MediaManagement } from '../media-management'
+import { OperationalError } from '../../utils/OperationalError'
 
 // High-entropy one-time bootstrap credential. Rotate it from Super Admin Settings.
 const GIFT_CARD_BOOTSTRAP_CODE_HASH =
@@ -130,6 +134,78 @@ export class PlatformSettingsService {
       homeEnabled: settings.showHomeCardDetailsEnabled !== false,
       libraryEnabled: settings.showLibraryCardDetailsEnabled !== false,
     }
+  }
+
+  static getSplashSound = async () => {
+    const settings = await PlatformSettingsModel.findOneAndUpdate(
+      { key: 'global' },
+      { $setOnInsert: { splashSoundEnabled: true } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    )
+
+    return {
+      enabled: settings.splashSoundEnabled !== false,
+      soundName: settings.splashSoundName ?? null,
+      soundUrl: settings.splashSound?.Key
+        ? MediaAccess.getImageAndSubtitleURL(settings.splashSound.Key)
+        : null,
+      version: (settings.splashSoundUpdatedAt ?? settings.updatedAt).getTime().toString(),
+      updatedAt: settings.splashSoundUpdatedAt ?? settings.updatedAt,
+    }
+  }
+
+  static setSplashSoundEnabled = async (enabled: boolean) => {
+    await PlatformSettingsModel.findOneAndUpdate(
+      { key: 'global' },
+      { $set: { splashSoundEnabled: enabled, splashSoundUpdatedAt: new Date() } },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    )
+    return this.getSplashSound()
+  }
+
+  static updateSplashSound = async (file?: MulterFile) => {
+    if (!file || !file.mimetype.startsWith('audio/')) {
+      throw new OperationalError('Choose a valid MP3 or MPEG audio file', 400)
+    }
+
+    const previous = await PlatformSettingsModel.findOne({ key: 'global' })
+    const upload = await MediaManagement.storeNotificationSound(file)
+    await PlatformSettingsModel.findOneAndUpdate(
+      { key: 'global' },
+      {
+        $set: {
+          splashSound: { Bucket: upload.Bucket, Key: upload.Key },
+          splashSoundName: file.originalname,
+          splashSoundEnabled: true,
+          splashSoundUpdatedAt: new Date(),
+        },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    )
+
+    if (previous?.splashSound?.Key && previous.splashSound.Bucket) {
+      void MediaManagement.deleteObject(previous.splashSound.Key, previous.splashSound.Bucket)
+    }
+    return this.getSplashSound()
+  }
+
+  static restoreBundledSplashSound = async () => {
+    const previous = await PlatformSettingsModel.findOne({ key: 'global' })
+    await PlatformSettingsModel.findOneAndUpdate(
+      { key: 'global' },
+      {
+        $set: {
+          splashSoundEnabled: true,
+          splashSoundUpdatedAt: new Date(),
+        },
+        $unset: { splashSound: 1, splashSoundName: 1 },
+      },
+      { upsert: true, new: true, setDefaultsOnInsert: true },
+    )
+    if (previous?.splashSound?.Key && previous.splashSound.Bucket) {
+      void MediaManagement.deleteObject(previous.splashSound.Key, previous.splashSound.Bucket)
+    }
+    return this.getSplashSound()
   }
 
   private static getGiftCardAuthorizationCodeHash = async () => {

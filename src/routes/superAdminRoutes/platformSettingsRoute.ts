@@ -2,6 +2,7 @@ import { Router } from 'express'
 import Joi from 'joi'
 import { PlatformSettingsController } from '../../controllers/common/platformSettings.controller'
 import { requestValidator } from '../../middlewares/requestValidator'
+import { Multer } from '../../utils/Multer'
 
 export const superAdminPlatformSettingsRouter = Router()
 
@@ -33,3 +34,13 @@ superAdminPlatformSettingsRouter
     requestValidator({ body: Joi.object({ enabled: Joi.boolean().required() }) }),
     PlatformSettingsController.setCardDetailsVisibility,
   )
+
+superAdminPlatformSettingsRouter
+  .route('/splash-sound')
+  .get(PlatformSettingsController.getSplashSound)
+  .put(
+    requestValidator({ body: Joi.object({ enabled: Joi.boolean().required() }) }),
+    PlatformSettingsController.setSplashSoundEnabled,
+  )
+  .post(Multer.uploadSingleNotificationSound, PlatformSettingsController.updateSplashSound)
+  .delete(PlatformSettingsController.restoreBundledSplashSound)
