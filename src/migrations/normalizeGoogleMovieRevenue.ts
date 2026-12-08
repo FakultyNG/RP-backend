@@ -6,6 +6,11 @@ import {
   RevenueAccountingService,
 } from '../services/core/RevenueAccountingService'
 
+// Revenue reporting was intentionally restarted at zero on December 8, 2026.
+// The immutable cutoff keeps this startup migration safe: later purchases are
+// never excluded when the service restarts or redeploys.
+const REVENUE_RESET_CUTOFF = new Date('2026-12-08T14:19:23.334Z')
+
 export const normalizeGoogleMovieRevenue = async () => {
   // Remove the superseded hand-entered statement ledger. Revenue is now
   // derived once per verified Google Play purchase instead of from duplicate
@@ -13,6 +18,14 @@ export const normalizeGoogleMovieRevenue = async () => {
   const removedStatementEntries = await mongoose.connection
     .collection('provider_statement_transactions')
     .deleteMany({ source: 'google-play-statement', isTestTransaction: true })
+
+  const resetRevenue = await StorePurchaseModel.collection.updateMany(
+    {
+      createdAt: { $lt: REVENUE_RESET_CUTOFF },
+      excludeFromRevenue: { $ne: true },
+    },
+    { $set: { excludeFromRevenue: true } },
+  )
 
   const purchases = await StorePurchaseModel.find({
     provider: 'google',
@@ -35,6 +48,7 @@ export const normalizeGoogleMovieRevenue = async () => {
   )
 
   return {
+    revenueRecordsReset: resetRevenue.modifiedCount,
     matchedPurchases: purchases.length,
     normalizedPurchases: normalizedPurchases.modifiedCount,
     removedStatementEntries: removedStatementEntries.deletedCount,

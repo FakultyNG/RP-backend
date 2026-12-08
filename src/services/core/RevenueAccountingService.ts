@@ -14,10 +14,10 @@ export type RevenueSettingsInput = {
 export type RevenueProvider = 'apple' | 'google'
 
 export const GOOGLE_NAIRA_MOVIE_REVENUE = {
-  customerPrice: 350,
+  customerPrice: 990,
   customerCurrency: 'NGN',
-  accountingGrossUsd: 0.23,
-  accountingFeeUsd: 0.04,
+  accountingGrossUsd: 0.66,
+  accountingFeeUsd: 0.1,
 } as const
 
 export const isGoogleNairaMoviePurchase = ({

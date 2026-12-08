@@ -66,6 +66,7 @@ const schema = new Schema(
       default: 'sale',
       index: true,
     },
+    excludeFromRevenue: { type: Boolean, default: false, index: true },
     price: { type: Number, immutable: true },
     currency: { type: String, immutable: true },
     target: { type: String, enum: ['movie', 'season'], immutable: true },

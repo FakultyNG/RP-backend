@@ -121,7 +121,7 @@ const normalizeDays = (days?: number) => {
 
 export class RevenueReconciliationService {
   private static buildMatch(filters: RevenueReportFilters) {
-    const match: Record<string, unknown> = {}
+    const match: Record<string, unknown> = { excludeFromRevenue: { $ne: true } }
     const days = normalizeDays(filters.days)
     match.purchasedAt = { $gte: new Date(Date.now() - days * 24 * 60 * 60 * 1000) }
     if (filters.provider && filters.provider !== 'all') match.provider = filters.provider
