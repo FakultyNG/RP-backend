@@ -488,13 +488,11 @@ export const sendPushNotificationSchema = {
     body: STRING_SCHEMA.required(),
     type: STRING_SCHEMA,
     metadata: Joi.alternatives().try(Joi.string(), Joi.object()),
-    audience: STRING_SCHEMA.valid(
-      'all',
-      'new_services',
-      'upcoming_events',
-      'new_arrivals',
-      'live_channels',
-    ).default('all'),
+    audience: STRING_SCHEMA.valid('all', 'selected').default('all'),
+    selectedUserIds: Joi.alternatives().try(
+      Joi.string(),
+      Joi.array().items(MONGO_DB_OBJECT_ID_SCHEMA).max(500),
+    ),
   }),
 }
 

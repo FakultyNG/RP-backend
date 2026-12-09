@@ -43,6 +43,7 @@ interface CreateStoredAdminNotification extends CreateClientNotification {
     Bucket: string
     Key: string
   }
+  userIds?: string[]
 }
 
 interface CreateAutomatedNotification {
@@ -69,6 +70,7 @@ export class NotificationService {
     type,
     metadata,
     photo,
+    userIds,
   }: CreateStoredAdminNotification) => {
     const adminNotification = await AdminNotificationModel.create({
       admin: currentUser._id,
@@ -79,10 +81,9 @@ export class NotificationService {
       photo,
     })
 
-    const filter: Filter = {
-      _id: { $ne: currentUser._id },
-      role: 'customer',
-    }
+    const filter: Filter = userIds?.length
+      ? { _id: { $in: userIds }, role: 'customer' }
+      : { _id: { $ne: currentUser._id }, role: 'customer' }
 
     for await (const users of fetchManyUsersByFilterGenerator(filter)) {
       await Promise.all(
@@ -128,9 +129,7 @@ export class NotificationService {
       throw error
     }
 
-    const settingsFilter: Record<string, unknown> = { allow_notifications: true }
-    if (audience !== 'all') settingsFilter[audience] = true
-    const userIds = await SettingsModel.distinct('user_id', settingsFilter)
+    const userIds = await SettingsModel.distinct('user_id', { allow_notifications: true })
     if (userIds.length > 0) {
       await UserNotificationModel.insertMany(
         userIds.map(user => ({

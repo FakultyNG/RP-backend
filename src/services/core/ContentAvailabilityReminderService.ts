@@ -4,6 +4,7 @@ import { ContentSubscribersModel, VOD_CONTENT_SUB } from '../../models/content.s
 import { EpisodeModel } from '../../models/episodes.model'
 import { SeasonModel } from '../../models/seasons.model'
 import { UserNotificationModel } from '../../models/customer.notification.model'
+import { SettingsModel } from '../../models/userSettings.model'
 import { Video, VideoModel } from '../../models/videos.model'
 import { Notification } from '../../notifications/notification'
 import { MediaAccess } from '../media-access'
@@ -100,10 +101,23 @@ export class ContentAvailabilityReminderService {
     if (!claimed) return
 
     try {
-      const userIds = (await ContentSubscribersModel.distinct('user', {
+      const subscribedUserIds = (await ContentSubscribersModel.distinct('user', {
         content: claimed._id,
         contentType: VOD_CONTENT_SUB,
       })) as Types.ObjectId[]
+
+      // Notification preferences are a global push switch. Missing settings
+      // retain the schema default (enabled); only an explicit false disables
+      // the availability push for that subscriber.
+      const disabledUserIds = new Set(
+        (
+          await SettingsModel.distinct('user_id', {
+            user_id: { $in: subscribedUserIds },
+            allow_notifications: false,
+          })
+        ).map(id => id.toString()),
+      )
+      const userIds = subscribedUserIds.filter(id => !disabledUserIds.has(id.toString()))
 
       await this.createSubscriberInboxNotification(claimed, userIds)
 

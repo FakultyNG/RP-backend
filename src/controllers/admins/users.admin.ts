@@ -10,6 +10,10 @@ export class AdminUsersController {
       {
         ...body,
         metadata: typeof body.metadata === 'string' ? JSON.parse(body.metadata) : {},
+        selectedUserIds:
+          typeof body.selectedUserIds === 'string'
+            ? JSON.parse(body.selectedUserIds)
+            : body.selectedUserIds,
         type: body.type || 'MAIN_ADMIN_TOPIC_NOTIFICATION',
         audience: body.audience || 'all',
       },

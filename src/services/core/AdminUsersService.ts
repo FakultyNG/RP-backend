@@ -13,11 +13,16 @@ import { MediaManagement } from '../media-management'
 import env from '../../env'
 import { NotificationService } from './NotificationService'
 import { AdminNotificationCenterService } from './AdminNotificationCenterService'
+import { Types } from 'mongoose'
+import { SettingsModel } from '../../models/userSettings.model'
 
 export class AdminUsersService {
   static sendAdminMainTopicPushNotification = async (
     currentUser: LoggedInUser,
-    payload: Omit<NotificationPayload, 'image'> & { audience?: NotificationAudience },
+    payload: Omit<NotificationPayload, 'image'> & {
+      audience?: 'all' | 'selected'
+      selectedUserIds?: string[]
+    },
     imageFile?: MulterFile,
   ) => {
     let image: string | undefined = undefined
@@ -25,6 +30,23 @@ export class AdminUsersService {
     const type = payload.type || 'MAIN_ADMIN_TOPIC_NOTIFICATION'
     const metadata = payload.metadata || { destination: 'notifications' }
     const audience = payload.audience || 'all'
+    const selectedUserIds = [
+      ...new Set(Array.isArray(payload.selectedUserIds) ? payload.selectedUserIds : []),
+    ].filter(id =>
+      Types.ObjectId.isValid(id),
+    )
+    if (audience === 'selected' && selectedUserIds.length === 0) {
+      throw new OperationalError('Select at least one user', 400)
+    }
+    const targetedUserIds = audience === 'selected' ? selectedUserIds : undefined
+    const disabledSelectedUserIds = new Set(
+      (
+        await SettingsModel.distinct('user_id', {
+          user_id: { $in: selectedUserIds },
+          allow_notifications: false,
+        })
+      ).map(id => id.toString()),
+    )
 
     if (imageFile) {
       const upload = await MediaManagement.storeImageAndSubtitle(
@@ -44,23 +66,33 @@ export class AdminUsersService {
         type,
         metadata,
         photo,
+        userIds: targetedUserIds,
       }),
-      Notification.sendPreferencePushNotification(
-        audience,
-        {
-          ...payload,
-          type,
-          metadata,
-          image,
-        },
-      ),
+      audience === 'selected'
+        ? Notification.sendTokensPushNotification(
+            await Notification.getUserTokens(
+              targetedUserIds
+                ? targetedUserIds.filter(
+                    id =>
+                      !disabledSelectedUserIds.has(id),
+                  )
+                : [],
+            ),
+            { ...payload, type, metadata, image },
+          )
+        : Notification.sendPreferencePushNotification(audience, {
+            ...payload,
+            type,
+            metadata,
+            image,
+          }),
     ])
 
     await AdminNotificationCenterService.publish({
       eventKey: `broadcast:${storedNotification._id}`,
       title: payload.title,
       description: payload.body,
-      category: audience === 'all' ? 'new_services' : audience,
+      category: 'new_services',
       route: '',
       metadata: { ...metadata, audience },
     })

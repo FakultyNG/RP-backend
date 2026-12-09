@@ -51,7 +51,10 @@ export const env = getValidEnv({
   MONGO_DB_URL: process.env.MONGO_DB_URL,
   MONGO_DB_NAME: process.env.MONGO_DB_NAME ?? 'reeplayDB',
   NODE_ENV: process.env.NODE_ENV,
-  ENABLE_CRON: setToBooleanWithDefault('ENABLE_CRON', false),
+  // Production API instances must run the idempotent availability/reminder
+  // worker unless explicitly disabled. Local and test environments remain off
+  // by default, while Railway can still override this with ENABLE_CRON=false.
+  ENABLE_CRON: setToBooleanWithDefault('ENABLE_CRON', process.env.NODE_ENV === 'production'),
   PUBLIC_API_ORIGIN: publicApiOrigin,
   PUBLIC_SHARE_ORIGIN: publicShareOrigin,
   PUBLIC_MEDIA_ORIGIN: publicMediaOrigin,
