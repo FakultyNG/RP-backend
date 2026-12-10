@@ -11,6 +11,9 @@ import { GetDefined } from '../../utils/GetDefined'
 import { sendResponse } from '../../utils/responder'
 import { reconcileStorePurchasePrices } from '../../migrations/reconcileStorePurchasePrices'
 import { classifyStorePurchaseLedger } from '../../migrations/classifyStorePurchaseLedger'
+import { isValidObjectId } from 'mongoose'
+import { StorePurchaseModel } from '../../models/storePurchase.model'
+import { OperationalError } from '../../utils/OperationalError'
 
 const filtersFromQuery = (query: Record<string, unknown>): RevenueReportFilters => ({
   days: Number(query.days ?? 30),
@@ -93,6 +96,30 @@ export class AdminRevenueController {
       res,
       message: 'Storefront pricing reconciliation completed',
       data: { ...pricing, ledger },
+    })
+  })
+
+  static updateTransactionTax = Catch.async(async ({ params, body }, res) => {
+    if (!isValidObjectId(params.purchaseId)) {
+      throw new OperationalError('Invalid purchase identifier', 400)
+    }
+    const taxAmount = Number(body.taxAmount)
+    const purchase = await StorePurchaseModel.findById(params.purchaseId)
+    if (!purchase) throw new OperationalError('Purchase transaction was not found', 404)
+    const accounting = await RevenueAccountingService.updateTransactionTax({
+      purchase,
+      taxAmount,
+    })
+    purchase.accounting = accounting as any
+    await purchase.save()
+    sendResponse({
+      res,
+      message: 'Transaction VAT updated successfully',
+      data: {
+        id: purchase._id,
+        currency: purchase.accounting?.currency ?? purchase.currency,
+        accounting: purchase.accounting,
+      },
     })
   })
 }

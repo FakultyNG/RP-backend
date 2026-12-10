@@ -11,11 +11,7 @@ import { VideoModel } from '../../models/videos.model'
 import { LoggedInUser, StringOrObjectId } from '../../types'
 import { denyGuestUser } from '../../utils/denyGuestUser'
 import { OperationalError } from '../../utils/OperationalError'
-import {
-  GOOGLE_NAIRA_MOVIE_REVENUE,
-  isGoogleNairaMoviePurchase,
-  RevenueAccountingService,
-} from './RevenueAccountingService'
+import { RevenueAccountingService } from './RevenueAccountingService'
 import { GooglePlayCatalogPricingService } from './GooglePlayCatalogPricingService'
 import {
   verifyAppleSignedNotification,
@@ -627,23 +623,13 @@ export class StorePurchaseService {
       target === 'season' ? env.PREMIUM_SEASON_PRICE_USD : env.PREMIUM_MOVIE_PRICE_USD
     const grossAmount = transaction.price ?? referencePrice
     const currency = transaction.currency ?? 'USD'
-    const useGoogleNairaMovieRevenue = isGoogleNairaMoviePurchase({
-      provider: input.provider,
-      target,
-      amount: grossAmount,
-      currency,
-    })
     const accounting = await RevenueAccountingService.calculate({
-      grossAmount: useGoogleNairaMovieRevenue
-        ? GOOGLE_NAIRA_MOVIE_REVENUE.accountingGrossUsd
-        : grossAmount,
+      grossAmount,
       provider: input.provider,
       pricingSource:
         transaction.pricingSource ?? (transaction.price === undefined ? 'reference' : 'store'),
-      currency: useGoogleNairaMovieRevenue ? 'USD' : currency,
-      storeFeeAmountOverride: useGoogleNairaMovieRevenue
-        ? GOOGLE_NAIRA_MOVIE_REVENUE.accountingFeeUsd
-        : undefined,
+      currency,
+      storefront: transaction.storefront,
     })
     const activeEntitlement = await this.activeEntitlement({
       userId: input.currentUser._id,

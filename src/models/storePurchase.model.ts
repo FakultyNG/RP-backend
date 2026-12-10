@@ -11,6 +11,7 @@ const accountingSchema = new Schema(
     currency: { type: String, uppercase: true },
     grossAmount: Number,
     taxAmount: Number,
+    taxSource: { type: String, enum: ['provider', 'default', 'manual'], default: 'default' },
     storeFeeAmount: Number,
     distributableAmount: Number,
     reeplayAmount: Number,
@@ -77,7 +78,10 @@ const schema = new Schema(
       immutable: true,
     },
     seasonNumber: { type: Number, immutable: true },
-    accounting: { type: accountingSchema, immutable: true },
+    // The original accounting snapshot is retained, but VAT and allocations
+    // may be corrected by an administrator when a store does not expose the
+    // tax component on the verified transaction.
+    accounting: { type: accountingSchema },
     settlement: settlementSchema,
     rawStorePayload: { type: Schema.Types.Mixed, select: false },
     verifiedAt: Date,

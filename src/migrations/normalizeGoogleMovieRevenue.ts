@@ -31,6 +31,9 @@ export const normalizeGoogleMovieRevenue = async () => {
     provider: 'google',
     price: GOOGLE_NAIRA_MOVIE_REVENUE.customerPrice,
     currency: GOOGLE_NAIRA_MOVIE_REVENUE.customerCurrency,
+    // Keep the one-time legacy repair from rewriting new source-currency
+    // transactions after the reconciliation reset.
+    createdAt: { $lt: REVENUE_RESET_CUTOFF },
     $or: [{ target: 'movie' }, { productId: env.GOOGLE_MOVIE_PRODUCT_ID }],
   }).select('_id')
 

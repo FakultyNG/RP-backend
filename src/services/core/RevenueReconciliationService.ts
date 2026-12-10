@@ -2,11 +2,7 @@ import env from '../../env'
 import { isValidObjectId } from 'mongoose'
 import { StorePurchaseModel } from '../../models/storePurchase.model'
 import { OperationalError } from '../../utils/OperationalError'
-import {
-  GOOGLE_NAIRA_MOVIE_REVENUE,
-  isGoogleNairaMoviePurchase,
-  RevenueAccountingService,
-} from './RevenueAccountingService'
+import { RevenueAccountingService } from './RevenueAccountingService'
 
 export type RevenueReportFilters = {
   days?: number
@@ -45,6 +41,43 @@ type SettlementTotals = {
 }
 
 const roundMoney = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100
+
+const currencyCountryEstimate: Record<string, string> = {
+  NGN: 'Nigeria',
+  GHS: 'Ghana',
+  KES: 'Kenya',
+  ZAR: 'South Africa',
+  INR: 'India',
+  JPY: 'Japan',
+  CNY: 'China',
+  CAD: 'Canada',
+  AUD: 'Australia',
+  GBP: 'United Kingdom',
+  USD: 'United States',
+}
+
+const storefrontCountryNames: Record<string, string> = {
+  NG: 'Nigeria', NGA: 'Nigeria',
+  US: 'United States', USA: 'United States',
+  GB: 'United Kingdom', GBR: 'United Kingdom',
+  CA: 'Canada', CAN: 'Canada',
+  AU: 'Australia', AUS: 'Australia',
+  GH: 'Ghana', GHA: 'Ghana',
+  KE: 'Kenya', KEN: 'Kenya',
+  ZA: 'South Africa', ZAF: 'South Africa',
+  IN: 'India', IND: 'India',
+}
+
+const countryForTransaction = (storefront?: string | null, currency?: string | null) => {
+  if (storefront) {
+    const code = storefront.toUpperCase()
+    return { value: storefrontCountryNames[code] ?? code, code, source: 'provider' as const }
+  }
+  const estimate = currency ? currencyCountryEstimate[currency.toUpperCase()] : undefined
+  return estimate
+    ? { value: estimate, code: null, source: 'currency-estimate' as const }
+    : { value: 'Unknown', code: null, source: 'unknown' as const }
+}
 
 const addMoney = (totals: MoneyTotals, accounting: Record<string, number>) => {
   for (const key of [
@@ -163,29 +196,17 @@ export class RevenueReconciliationService {
         const contentType = purchase.contentType ?? video?.type ?? 'movie'
         const title = purchase.contentTitle ?? video?.title ?? 'Removed content'
         const seasonNumber = purchase.seasonNumber ?? season?.serial_number ?? null
-        const useGoogleNairaMovieRevenue = isGoogleNairaMoviePurchase({
-          provider: purchase.provider,
-          target: purchase.target ?? (purchase.seasonId ? 'season' : 'movie'),
-          amount: purchase.price,
-          currency: purchase.currency,
-        })
-        const currency = (
-          useGoogleNairaMovieRevenue ? 'USD' : purchase.accounting?.currency || purchase.currency || 'USD'
-        ).toUpperCase()
+        const currency = (purchase.accounting?.currency || purchase.currency || 'UNKNOWN').toUpperCase()
         const fallbackGross = purchase.seasonId
           ? env.PREMIUM_SEASON_PRICE_USD
           : env.PREMIUM_MOVIE_PRICE_USD
-        const grossAmount = useGoogleNairaMovieRevenue
-          ? GOOGLE_NAIRA_MOVIE_REVENUE.accountingGrossUsd
-          : Number(purchase.price ?? fallbackGross)
+        const grossAmount = Number(purchase.price ?? fallbackGross)
         const storeFeePercent =
           purchase.provider === 'apple'
             ? settings.appleStoreFeePercent
             : settings.googleStoreFeePercent
         const taxAmount = roundMoney(grossAmount * (settings.taxPercent / 100))
-        const storeFeeAmount = useGoogleNairaMovieRevenue
-          ? GOOGLE_NAIRA_MOVIE_REVENUE.accountingFeeUsd
-          : roundMoney(grossAmount * (storeFeePercent / 100))
+        const storeFeeAmount = roundMoney(grossAmount * (storeFeePercent / 100))
         const distributableAmount = roundMoney(
           Math.max(0, grossAmount - taxAmount - storeFeeAmount),
         )
@@ -211,16 +232,9 @@ export class RevenueReconciliationService {
           distributorPercent: settings.distributorPercent,
           currency,
         }
-        const accounting =
-          useGoogleNairaMovieRevenue
-            ? {
-                ...estimatedAccounting,
-                source: purchase.accounting?.source ?? 'purchase',
-                pricingSource: purchase.accounting?.pricingSource ?? 'regional-catalog',
-              }
-            : purchase.accounting?.grossAmount !== undefined
-              ? purchase.accounting
-              : estimatedAccounting
+        const accounting = purchase.accounting?.grossAmount !== undefined
+          ? purchase.accounting
+          : estimatedAccounting
         const pricingEvidence = evidenceFor(accounting.pricingSource)
 
         return {
@@ -245,6 +259,7 @@ export class RevenueReconciliationService {
           isTestTransaction: purchase.isTestTransaction === true,
           classification: purchase.classification ?? 'sale',
           storefront: purchase.storefront ?? null,
+          country: countryForTransaction(purchase.storefront, currency),
           purchasedAt: purchase.purchasedAt,
           currency,
           accounting,
@@ -412,8 +427,8 @@ export class RevenueReconciliationService {
       'Status',
       'Currency',
       'Gross',
-      'Tax estimate',
-      'Store fee estimate',
+      'VAT',
+      'Store fee',
       'Distributable',
       'Reeplay',
       'Content owner',
@@ -424,6 +439,9 @@ export class RevenueReconciliationService {
       'Financial scope',
       'Ledger classification',
       'Storefront',
+      'Country',
+      'Country source',
+      'VAT source',
       'Pricing evidence',
       'Historical estimate',
       'Settlement currency',
@@ -452,6 +470,9 @@ export class RevenueReconciliationService {
       transaction.isTestTransaction ? 'test' : 'production',
       transaction.classification,
       transaction.storefront ?? '',
+      transaction.country.value,
+      transaction.country.source,
+      transaction.accounting.taxSource ?? 'default',
       transaction.pricingEvidence,
       transaction.estimated ? 'yes' : 'no',
       transaction.settlement?.currency ?? '',

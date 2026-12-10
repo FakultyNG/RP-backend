@@ -58,6 +58,8 @@ export const reconcileStorePurchasePrices = async () => {
       provider: purchase.provider,
       source: 'historical-estimate',
       pricingSource: pricing.source,
+      currency: pricing.currency,
+      storefront: pricing.storefront,
     })
 
     // This migration is the only deliberate exception to snapshot immutability:
