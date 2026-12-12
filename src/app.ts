@@ -15,6 +15,7 @@ import { S3 } from './services/aws/s3'
 import { MediaAccess } from './services/media-access'
 import { SharePageController } from './controllers/common/sharePage.controller'
 import { AdsController } from './controllers/common/ad.controller'
+import { ContentOwnerReportController } from './controllers/common/contentOwnerReport.controller'
 import { getBuildInfo } from './utils/buildInfo'
 
 const devTestRoute = (_: Request, res: Response) => {
@@ -37,10 +38,7 @@ export const reeplayApp = () => {
   // cost on cellular networks.
   app.use(compression({ threshold: 1024 }))
 
-  app.use(
-    '/static/images',
-    express.static(path.join(process.cwd(), 'src', 'public', 'static')),
-  )
+  app.use('/static/images', express.static(path.join(process.cwd(), 'src', 'public', 'static')))
 
   !env.IS_PROD && app.use(morgan('dev'))
 
@@ -57,6 +55,11 @@ export const reeplayApp = () => {
   })
   app.get('/share/:type/:id', Catch.async(SharePageController.render))
   app.get('/reports/:token', AdsController.publicReport)
+  // Public share origins (for example go.reeplay.app) proxy to the app root,
+  // while API clients use /api/v1. Keep both entry points alive so emailed
+  // licensee links do not depend on a particular reverse-proxy path.
+  app.get('/content-reports/licensee/:token', ContentOwnerReportController.publicLicenseeReport)
+  app.get('/content-reports/:kind/:token', ContentOwnerReportController.publicReport)
   app.get('/.well-known/assetlinks.json', (_, res) => {
     res.setHeader('Cache-Control', 'public, max-age=3600')
     res.json([
@@ -147,8 +150,7 @@ export const reeplayApp = () => {
       if (!subtitle.Body) throw new OperationalError('Subtitle data is unavailable', 404)
 
       subtitle.ETag && res.setHeader('ETag', subtitle.ETag)
-      subtitle.LastModified &&
-        res.setHeader('Last-Modified', subtitle.LastModified.toUTCString())
+      subtitle.LastModified && res.setHeader('Last-Modified', subtitle.LastModified.toUTCString())
       res.type('text/vtt; charset=utf-8')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('Cache-Control', 'public, max-age=3600')
