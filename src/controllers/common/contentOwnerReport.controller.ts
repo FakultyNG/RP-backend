@@ -6,6 +6,13 @@ import {
 } from '../../services/core/ContentOwnerReportService'
 
 export class ContentOwnerReportController {
+  static publicLicenseeReport = Catch.async(async (req, res) => {
+    const html = await ContentOwnerReportService.publicLicenseeHtml(req.params.token)
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.status(200).send(html)
+  })
+
   static publicReport = Catch.async(async (req, res) => {
     const kind = req.params.kind as OwnerReportKind
     if (kind !== 'video' && kind !== 'live')

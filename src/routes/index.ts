@@ -24,6 +24,7 @@ v1Router.get('/version', (_, res) => {
 v1Router.post('/on_publish', LivestreamCntroller.handleRTMPLivestreamOnPublish)
 v1Router.post('/on_publish_done', LivestreamCntroller.handleRTMPLivestreamOnPublishDone)
 v1Router.get('/ads/report/:token', AdsController.publicReport)
+v1Router.get('/content-reports/licensee/:token', ContentOwnerReportController.publicLicenseeReport)
 v1Router.get('/content-reports/:kind/:token', ContentOwnerReportController.publicReport)
 
 v1Router.use('/webhooks', webhooksRouter)
