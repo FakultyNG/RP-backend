@@ -41,6 +41,10 @@ export type CreateLiveData = {
   creatorType: 'admin' | 'client'
   amount?: number
   currency?: string
+  licensorEmail?: string | null
+  ownerReportEnabled?: boolean
+  ownerReportFrequency?: 'daily' | 'weekly' | 'monthly'
+  ownerReportTimezone?: string
 }
 
 type CreateClientWithSessionInput = {
@@ -470,12 +474,16 @@ export class LiveStreamService {
       location: data.location,
       amount: data.amount,
       currency: data.currency,
+      licensorEmail: data.licensorEmail || null,
+      ownerReportEnabled: Boolean(data.ownerReportEnabled && data.licensorEmail),
+      ownerReportFrequency: data.ownerReportFrequency ?? 'weekly',
+      ownerReportTimezone: data.ownerReportTimezone ?? 'Africa/Lagos',
+      ownerReportNextAt: data.ownerReportEnabled && data.licensorEmail ? new Date() : undefined,
     })
 
     const uploadedObjects: Array<{ Key: string; Bucket: string }> = []
 
     try {
-
       if (data.coverPhoto) {
         const photoUpload = await MediaManagement.storeImageAndSubtitle(
           data.coverPhoto,

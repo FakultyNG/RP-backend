@@ -57,15 +57,24 @@ const currencyCountryEstimate: Record<string, string> = {
 }
 
 const storefrontCountryNames: Record<string, string> = {
-  NG: 'Nigeria', NGA: 'Nigeria',
-  US: 'United States', USA: 'United States',
-  GB: 'United Kingdom', GBR: 'United Kingdom',
-  CA: 'Canada', CAN: 'Canada',
-  AU: 'Australia', AUS: 'Australia',
-  GH: 'Ghana', GHA: 'Ghana',
-  KE: 'Kenya', KEN: 'Kenya',
-  ZA: 'South Africa', ZAF: 'South Africa',
-  IN: 'India', IND: 'India',
+  NG: 'Nigeria',
+  NGA: 'Nigeria',
+  US: 'United States',
+  USA: 'United States',
+  GB: 'United Kingdom',
+  GBR: 'United Kingdom',
+  CA: 'Canada',
+  CAN: 'Canada',
+  AU: 'Australia',
+  AUS: 'Australia',
+  GH: 'Ghana',
+  GHA: 'Ghana',
+  KE: 'Kenya',
+  KEN: 'Kenya',
+  ZA: 'South Africa',
+  ZAF: 'South Africa',
+  IN: 'India',
+  IND: 'India',
 }
 
 const countryForTransaction = (storefront?: string | null, currency?: string | null) => {
@@ -172,9 +181,13 @@ export class RevenueReconciliationService {
     return match
   }
 
-  private static materialize = async (filters: RevenueReportFilters, videoId?: string) => {
+  private static materialize = async (
+    filters: RevenueReportFilters,
+    videoId?: string | string[],
+  ) => {
     const match = this.buildMatch(filters)
-    if (videoId) match.videoId = videoId
+    if (Array.isArray(videoId)) match.videoId = { $in: videoId }
+    else if (videoId) match.videoId = videoId
     const [settings, purchases] = await Promise.all([
       RevenueAccountingService.getSettings(),
       StorePurchaseModel.find(match)
@@ -196,7 +209,11 @@ export class RevenueReconciliationService {
         const contentType = purchase.contentType ?? video?.type ?? 'movie'
         const title = purchase.contentTitle ?? video?.title ?? 'Removed content'
         const seasonNumber = purchase.seasonNumber ?? season?.serial_number ?? null
-        const currency = (purchase.accounting?.currency || purchase.currency || 'UNKNOWN').toUpperCase()
+        const currency = (
+          purchase.accounting?.currency ||
+          purchase.currency ||
+          'UNKNOWN'
+        ).toUpperCase()
         const fallbackGross = purchase.seasonId
           ? env.PREMIUM_SEASON_PRICE_USD
           : env.PREMIUM_MOVIE_PRICE_USD
@@ -232,9 +249,8 @@ export class RevenueReconciliationService {
           distributorPercent: settings.distributorPercent,
           currency,
         }
-        const accounting = purchase.accounting?.grossAmount !== undefined
-          ? purchase.accounting
-          : estimatedAccounting
+        const accounting =
+          purchase.accounting?.grossAmount !== undefined ? purchase.accounting : estimatedAccounting
         const pricingEvidence = evidenceFor(accounting.pricingSource)
 
         return {
@@ -412,6 +428,27 @@ export class RevenueReconciliationService {
       ),
       transactions,
     }
+  }
+
+  /**
+   * Returns the same materialized ledger rows used by reconciliation, scoped
+   * to one title (and, for a series, its season ids). This keeps owner reports
+   * on the exact distributable figures shown to administrators.
+   */
+  static contentTransactions = async (videoIds: string[]) => {
+    const validIds = videoIds.filter(isValidObjectId)
+    if (!validIds.length) return []
+    return this.materialize(
+      {
+        days: 3650,
+        provider: 'all',
+        contentType: 'all',
+        status: 'all',
+        environment: 'production',
+        classification: 'sales',
+      },
+      validIds,
+    )
   }
 
   static exportCsv = async (filters: RevenueReportFilters) => {

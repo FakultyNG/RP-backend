@@ -166,6 +166,11 @@ export class AdminUploadService {
       draft: Boolean(data.draft),
       showViews: data.showViews,
       showCardDetails: data.showCardDetails,
+      licensorEmail: data.licensorEmail || null,
+      ownerReportEnabled: Boolean(data.ownerReportEnabled && data.licensorEmail),
+      ownerReportFrequency: data.ownerReportFrequency ?? 'weekly',
+      ownerReportTimezone: data.ownerReportTimezone ?? 'Africa/Lagos',
+      ownerReportNextAt: data.ownerReportEnabled && data.licensorEmail ? new Date() : undefined,
     })
 
     return videoDoc
@@ -220,8 +225,11 @@ export class AdminUploadService {
         ? await MultipartUploadService.claim({
             videoUploadId: params.data.trailerUploadId,
             adminId: params.adminId,
-            mediaKind: 'trailer', target: 'vod', parentId: videoDocument._id,
-            parentType: 'vod-trailer', session,
+            mediaKind: 'trailer',
+            target: 'vod',
+            parentId: videoDocument._id,
+            parentType: 'vod-trailer',
+            session,
           })
         : UploadMediaUtils.getVideoUploadDocument(
             await MediaManagement.upload720pAndInitiateMediaConvert(params.data.trailer!, expiry),
@@ -243,8 +251,11 @@ export class AdminUploadService {
         ? await MultipartUploadService.claim({
             videoUploadId: params.data.videoUploadId,
             adminId: params.adminId,
-            mediaKind: 'main', target: 'vod', parentId: videoDocument._id,
-            parentType: 'vod', session,
+            mediaKind: 'main',
+            target: 'vod',
+            parentId: videoDocument._id,
+            parentType: 'vod',
+            session,
           })
         : UploadMediaUtils.getVideoUploadDocument(
             await MediaManagement.uploadAndInitiateMediaConvert(params.data.video!, expiry),
@@ -350,10 +361,14 @@ export class AdminUploadService {
     if (data.title !== undefined) episode.title = data.title
     if (data.description !== undefined) episode.description = data.description
     if (data.draft !== undefined) episode.draft = data.draft
-    if (data.recapStartSeconds !== undefined) episode.recapStartSeconds = data.recapStartSeconds ?? undefined
-    if (data.recapEndSeconds !== undefined) episode.recapEndSeconds = data.recapEndSeconds ?? undefined
-    if (data.introStartSeconds !== undefined) episode.introStartSeconds = data.introStartSeconds ?? undefined
-    if (data.introEndSeconds !== undefined) episode.introEndSeconds = data.introEndSeconds ?? undefined
+    if (data.recapStartSeconds !== undefined)
+      episode.recapStartSeconds = data.recapStartSeconds ?? undefined
+    if (data.recapEndSeconds !== undefined)
+      episode.recapEndSeconds = data.recapEndSeconds ?? undefined
+    if (data.introStartSeconds !== undefined)
+      episode.introStartSeconds = data.introStartSeconds ?? undefined
+    if (data.introEndSeconds !== undefined)
+      episode.introEndSeconds = data.introEndSeconds ?? undefined
 
     if (data.video || data.videoUploadId || data.videoLink) {
       if (episode.videoUpload) replacedUploads.push(episode.videoUpload)
@@ -361,8 +376,13 @@ export class AdminUploadService {
       if (data.video || data.videoUploadId) {
         const uploadDocument = data.videoUploadId
           ? await MultipartUploadService.claim({
-              videoUploadId: data.videoUploadId, adminId, mediaKind: 'main', target: 'episode',
-              parentId: episode._id, parentType: 'episode', session,
+              videoUploadId: data.videoUploadId,
+              adminId,
+              mediaKind: 'main',
+              target: 'episode',
+              parentId: episode._id,
+              parentType: 'episode',
+              session,
             })
           : UploadMediaUtils.getVideoUploadDocument(
               await MediaManagement.uploadAndInitiateMediaConvert(data.video!),
@@ -389,8 +409,13 @@ export class AdminUploadService {
       if (data.trailer || data.trailerUploadId) {
         const uploadDocument = data.trailerUploadId
           ? await MultipartUploadService.claim({
-              videoUploadId: data.trailerUploadId, adminId, mediaKind: 'trailer', target: 'episode',
-              parentId: episode._id, parentType: 'episode-trailer', session,
+              videoUploadId: data.trailerUploadId,
+              adminId,
+              mediaKind: 'trailer',
+              target: 'episode',
+              parentId: episode._id,
+              parentType: 'episode-trailer',
+              session,
             })
           : UploadMediaUtils.getVideoUploadDocument(
               await MediaManagement.upload720pAndInitiateMediaConvert(data.trailer!),
@@ -481,8 +506,13 @@ export class AdminUploadService {
     if (data.trailer || data.trailerUploadId) {
       const videoUploadDocument = data.trailerUploadId
         ? await MultipartUploadService.claim({
-            videoUploadId: data.trailerUploadId, adminId, mediaKind: 'trailer', target: 'episode',
-            parentId: episodeDocument._id, parentType: 'episode-trailer', session,
+            videoUploadId: data.trailerUploadId,
+            adminId,
+            mediaKind: 'trailer',
+            target: 'episode',
+            parentId: episodeDocument._id,
+            parentType: 'episode-trailer',
+            session,
           })
         : UploadMediaUtils.getVideoUploadDocument(
             await MediaManagement.upload720pAndInitiateMediaConvert(data.trailer!),
@@ -499,8 +529,13 @@ export class AdminUploadService {
     if (data.video || data.videoUploadId) {
       const videoUploadDocument = data.videoUploadId
         ? await MultipartUploadService.claim({
-            videoUploadId: data.videoUploadId, adminId, mediaKind: 'main', target: 'episode',
-            parentId: episodeDocument._id, parentType: 'episode', session,
+            videoUploadId: data.videoUploadId,
+            adminId,
+            mediaKind: 'main',
+            target: 'episode',
+            parentId: episodeDocument._id,
+            parentType: 'episode',
+            session,
           })
         : UploadMediaUtils.getVideoUploadDocument(
             await MediaManagement.uploadAndInitiateMediaConvert(data.video!),
@@ -615,6 +650,18 @@ export class AdminUploadService {
     if (data.draft !== undefined) videoDocument.draft = data.draft
     if (data.showViews !== undefined) videoDocument.showViews = data.showViews
     if (data.showCardDetails !== undefined) videoDocument.showCardDetails = data.showCardDetails
+    if (data.licensorEmail !== undefined) videoDocument.licensorEmail = data.licensorEmail || null
+    if (data.ownerReportFrequency !== undefined)
+      videoDocument.ownerReportFrequency = data.ownerReportFrequency
+    if (data.ownerReportTimezone !== undefined)
+      videoDocument.ownerReportTimezone = data.ownerReportTimezone
+    if (data.ownerReportEnabled !== undefined)
+      videoDocument.ownerReportEnabled = Boolean(
+        data.ownerReportEnabled && videoDocument.licensorEmail,
+      )
+    if (data.licensorEmail !== undefined || data.ownerReportEnabled !== undefined) {
+      videoDocument.ownerReportNextAt = videoDocument.ownerReportEnabled ? new Date() : undefined
+    }
     if (data.portraitPoster) {
       const potraitUpload = await MediaManagement.storeImageAndSubtitle(
         data.portraitPoster,
@@ -670,8 +717,13 @@ export class AdminUploadService {
 
       const videoUploadDocument = data.videoUploadId
         ? await MultipartUploadService.claim({
-            videoUploadId: data.videoUploadId, adminId, mediaKind: 'main', target: 'vod',
-            parentId: videoDocument._id, parentType: 'vod', session,
+            videoUploadId: data.videoUploadId,
+            adminId,
+            mediaKind: 'main',
+            target: 'vod',
+            parentId: videoDocument._id,
+            parentType: 'vod',
+            session,
           })
         : UploadMediaUtils.getVideoUploadDocument(
             await MediaManagement.uploadAndInitiateMediaConvert(data.video!, expiry),
@@ -707,8 +759,13 @@ export class AdminUploadService {
 
       const videoUploadDocument = data.trailerUploadId
         ? await MultipartUploadService.claim({
-            videoUploadId: data.trailerUploadId, adminId, mediaKind: 'trailer', target: 'vod',
-            parentId: videoDocument._id, parentType: 'vod-trailer', session,
+            videoUploadId: data.trailerUploadId,
+            adminId,
+            mediaKind: 'trailer',
+            target: 'vod',
+            parentId: videoDocument._id,
+            parentType: 'vod-trailer',
+            session,
           })
         : UploadMediaUtils.getVideoUploadDocument(
             await MediaManagement.upload720pAndInitiateMediaConvert(data.trailer!, expiry),
@@ -957,15 +1014,16 @@ export class AdminUploadService {
     const released = !video.releaseDate || video.releaseDate <= now
     const unexpired = !video.expiryDate || video.expiryDate > now
     const published = Boolean(!video.draft && video.active && released && unexpired && mediaReady)
-    const state = video.draft && !hasProcessing
-      ? 'draft'
-      : hasProcessing
-      ? 'processing'
-      : hasFailure
-        ? 'failed'
-        : mediaReady
-          ? 'ready'
-          : 'draft'
+    const state =
+      video.draft && !hasProcessing
+        ? 'draft'
+        : hasProcessing
+          ? 'processing'
+          : hasFailure
+            ? 'failed'
+            : mediaReady
+              ? 'ready'
+              : 'draft'
 
     return {
       contentId: video._id.toString(),
@@ -978,15 +1036,15 @@ export class AdminUploadService {
         ? 'Published in the app'
         : video.draft
           ? 'Saved as a draft'
-        : !mediaReady
-          ? 'Waiting for required media'
-          : !video.active
-            ? 'Content is inactive'
-            : !released
-              ? 'Scheduled for release'
-              : !unexpired
-                ? 'Content has expired'
-                : 'Not published',
+          : !mediaReady
+            ? 'Waiting for required media'
+            : !video.active
+              ? 'Content is inactive'
+              : !released
+                ? 'Scheduled for release'
+                : !unexpired
+                  ? 'Content has expired'
+                  : 'Not published',
       items,
     }
   }
@@ -1037,6 +1095,10 @@ export type MovieData = {
   expiryDate?: string
   releasedDate: string
   artistName?: string
+  licensorEmail?: string | null
+  ownerReportEnabled?: boolean
+  ownerReportFrequency?: 'daily' | 'weekly' | 'monthly'
+  ownerReportTimezone?: string
 
   isReeplayOriginal?: boolean
 

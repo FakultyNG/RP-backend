@@ -62,6 +62,10 @@ export type MovieData = {
   expiryDate?: string
   releasedDate: string
   artistName?: string
+  licensorEmail?: string | null
+  ownerReportEnabled?: boolean
+  ownerReportFrequency?: 'daily' | 'weekly' | 'monthly'
+  ownerReportTimezone?: string
 
   active?: boolean
   showViews?: boolean

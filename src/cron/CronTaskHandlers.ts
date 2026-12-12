@@ -20,6 +20,7 @@ import { LiveViewerPresenceModel } from '../models/liveViewerPresence.model'
 import { MediaConvert } from '../services/aws/mediaConvert'
 import { AdManagerService } from '../services/core/AdmanagerService'
 import { CampaignReportService } from '../services/core/CampaignReportService'
+import { ContentOwnerReportService } from '../services/core/ContentOwnerReportService'
 import { ContentLifecycleNotificationService } from '../services/core/ContentLifecycleNotificationService'
 import { PlatformSettingsService } from '../services/core/PlatformSettingsService'
 import { MultipartUploadService } from '../services/core/MultipartUploadService'
@@ -46,7 +47,10 @@ export class CronTaskHandlers {
     documentId: StringOrObjectId,
   ) => {
     if (parentDocument == null) {
-      throw new OperationalError(`Loose parent for video upload document with id: ${documentId}`, 404)
+      throw new OperationalError(
+        `Loose parent for video upload document with id: ${documentId}`,
+        404,
+      )
     }
   }
 
@@ -62,9 +66,13 @@ export class CronTaskHandlers {
 
     switch (parentType) {
       case 'vod':
-        const readyVideo = await VideoModel.findByIdAndUpdate(parentId, {
+        const readyVideo = await VideoModel.findByIdAndUpdate(
+          parentId,
+          {
             isVideoReady: true,
-          }, { new: true })
+          },
+          { new: true },
+        )
         this.checkTranscodedParentDocumentOrThrow(readyVideo, videoUploadDocumentId)
 
         if (
@@ -99,9 +107,13 @@ export class CronTaskHandlers {
         break
 
       case 'episode':
-        const readyEpisode = await EpisodeModel.findByIdAndUpdate(parentId, {
+        const readyEpisode = await EpisodeModel.findByIdAndUpdate(
+          parentId,
+          {
             isVideoReady: true,
-          }, { new: true })
+          },
+          { new: true },
+        )
         this.checkTranscodedParentDocumentOrThrow(readyEpisode, videoUploadDocumentId)
         if (readyEpisode && !readyEpisode.draft) {
           await ContentLifecycleNotificationService.publish({
@@ -242,7 +254,9 @@ export class CronTaskHandlers {
       { expiry: { $lte: now }, $or: [{ expired: false }, { active: true }] },
       { $set: { expired: true, active: false, active_views: 0, endedAt: now } },
     )
-    await LiveViewerPresenceModel.deleteMany({ updatedAt: { $lte: new Date(now.getTime() - 86400000) } })
+    await LiveViewerPresenceModel.deleteMany({
+      updatedAt: { $lte: new Date(now.getTime() - 86400000) },
+    })
   }
 
   static deleteExpiredAds = async () => {
@@ -256,6 +270,7 @@ export class CronTaskHandlers {
   static sendDueCampaignReports = async () => {
     try {
       await CampaignReportService.processDueReports()
+      await ContentOwnerReportService.processDueReports()
     } catch (error: any) {
       console.error('Cron Error: campaign reports', error.message ?? error)
     }
@@ -271,33 +286,39 @@ export class CronTaskHandlers {
     })
 
     for await (const liveDocuments of batchGenerator) {
-      await Promise.all(liveDocuments.map(async liveDocument => {
-        const liveId = liveDocument._id.toString()
-        try {
-          await Notification.sendTopicPushNotification(Notification.makeContentTopic(liveId, 'LIVE'), {
-            title: 'Countdown',
-            type: 'LIVE_EVENT_REMINDER',
-            body: `1 hour to showtime! ${liveDocument.title} starts soon`,
-            image: liveDocument.coverPhoto,
-            metadata: { liveId },
-          }, true)
+      await Promise.all(
+        liveDocuments.map(async liveDocument => {
+          const liveId = liveDocument._id.toString()
+          try {
+            await Notification.sendTopicPushNotification(
+              Notification.makeContentTopic(liveId, 'LIVE'),
+              {
+                title: 'Countdown',
+                type: 'LIVE_EVENT_REMINDER',
+                body: `1 hour to showtime! ${liveDocument.title} starts soon`,
+                image: liveDocument.coverPhoto,
+                metadata: { liveId },
+              },
+              true,
+            )
 
-          await LiveModel.findByIdAndUpdate(liveId, {
-            $set: {
-              reminder1hSentAt: new Date(),
-            },
-          })
-        } catch (err: any) {
-          console.error('handleOneHourLiveEventPushReminder error', err)
+            await LiveModel.findByIdAndUpdate(liveId, {
+              $set: {
+                reminder1hSentAt: new Date(),
+              },
+            })
+          } catch (err: any) {
+            console.error('handleOneHourLiveEventPushReminder error', err)
 
-          await LiveModel.findByIdAndUpdate(liveId, {
-            $inc: { reminder1hAttemptCount: 1 },
-            $set: {
-              reminder1hLastError: err.message ?? 'handleOneHourLiveEventPushReminder error',
-            },
-          })
-        }
-      }))
+            await LiveModel.findByIdAndUpdate(liveId, {
+              $inc: { reminder1hAttemptCount: 1 },
+              $set: {
+                reminder1hLastError: err.message ?? 'handleOneHourLiveEventPushReminder error',
+              },
+            })
+          }
+        }),
+      )
     }
   }
 
@@ -311,35 +332,41 @@ export class CronTaskHandlers {
     })
 
     for await (const liveDocuments of batchGenerator) {
-      await Promise.all(liveDocuments.map(async liveDocument => {
-        const liveId = liveDocument._id.toString()
-        try {
-          const message = `Are you set? Tomorrow ${liveDocument.title} goes LIVE by ${formatTimeWithTimezone(liveDocument.start)} on Reeplay`
+      await Promise.all(
+        liveDocuments.map(async liveDocument => {
+          const liveId = liveDocument._id.toString()
+          try {
+            const message = `Are you set? Tomorrow ${liveDocument.title} goes LIVE by ${formatTimeWithTimezone(liveDocument.start)} on Reeplay`
 
-          await Notification.sendTopicPushNotification(Notification.makeContentTopic(liveId, 'LIVE'), {
-            title: 'Countdown',
-            type: 'LIVE_EVENT_REMINDER',
-            body: message,
-            image: liveDocument.coverPhoto,
-            metadata: { liveId },
-          }, true)
+            await Notification.sendTopicPushNotification(
+              Notification.makeContentTopic(liveId, 'LIVE'),
+              {
+                title: 'Countdown',
+                type: 'LIVE_EVENT_REMINDER',
+                body: message,
+                image: liveDocument.coverPhoto,
+                metadata: { liveId },
+              },
+              true,
+            )
 
-          await LiveModel.findByIdAndUpdate(liveId, {
-            $set: {
-              reminder24hSentAt: new Date(),
-            },
-          })
-        } catch (err: any) {
-          console.error('handle24HourLiveEventPushReminder error', err)
+            await LiveModel.findByIdAndUpdate(liveId, {
+              $set: {
+                reminder24hSentAt: new Date(),
+              },
+            })
+          } catch (err: any) {
+            console.error('handle24HourLiveEventPushReminder error', err)
 
-          await LiveModel.findByIdAndUpdate(liveId, {
-            $inc: { reminder24hAttemptCount: 1 },
-            $set: {
-              reminder24hLastError: err.message ?? 'handle24HourLiveEventPushReminder error',
-            },
-          })
-        }
-      }))
+            await LiveModel.findByIdAndUpdate(liveId, {
+              $inc: { reminder24hAttemptCount: 1 },
+              $set: {
+                reminder24hLastError: err.message ?? 'handle24HourLiveEventPushReminder error',
+              },
+            })
+          }
+        }),
+      )
     }
   }
   static handle10MinutesLiveEventPushReminder = async () => {
@@ -352,34 +379,40 @@ export class CronTaskHandlers {
     })
 
     for await (const liveDocuments of batchGenerator) {
-      await Promise.all(liveDocuments.map(async liveDocument => {
-        const liveId = liveDocument._id.toString()
+      await Promise.all(
+        liveDocuments.map(async liveDocument => {
+          const liveId = liveDocument._id.toString()
 
-        try {
-          await Notification.sendTopicPushNotification(Notification.makeContentTopic(liveId, 'LIVE'), {
-            title: 'Countdown',
-            type: 'LIVE_EVENT_REMINDER',
-            body: `${liveDocument.title} starts in 10 mins. Ready?`,
-            image: liveDocument.coverPhoto,
-            metadata: { liveId },
-          }, true)
+          try {
+            await Notification.sendTopicPushNotification(
+              Notification.makeContentTopic(liveId, 'LIVE'),
+              {
+                title: 'Countdown',
+                type: 'LIVE_EVENT_REMINDER',
+                body: `${liveDocument.title} starts in 10 mins. Ready?`,
+                image: liveDocument.coverPhoto,
+                metadata: { liveId },
+              },
+              true,
+            )
 
-          await LiveModel.findByIdAndUpdate(liveId, {
-            $set: {
-              reminder10mSentAt: new Date(),
-            },
-          })
-        } catch (err: any) {
-          console.error('handle10MinutesLiveEventPushReminder error', err)
+            await LiveModel.findByIdAndUpdate(liveId, {
+              $set: {
+                reminder10mSentAt: new Date(),
+              },
+            })
+          } catch (err: any) {
+            console.error('handle10MinutesLiveEventPushReminder error', err)
 
-          await LiveModel.findByIdAndUpdate(liveId, {
-            $inc: { reminder10MinutesAttemptCount: 1 },
-            $set: {
-              reminder10MinutesError: err.message ?? 'handle10MinutesLiveEventPushReminder error',
-            },
-          })
-        }
-      }))
+            await LiveModel.findByIdAndUpdate(liveId, {
+              $inc: { reminder10MinutesAttemptCount: 1 },
+              $set: {
+                reminder10MinutesError: err.message ?? 'handle10MinutesLiveEventPushReminder error',
+              },
+            })
+          }
+        }),
+      )
     }
   }
 }

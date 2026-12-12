@@ -24,8 +24,9 @@ import { OnboardingController } from '../../controllers/customers/onboarding.cus
 import { superAdminNotificationRouter } from './notificationRoute'
 import { superAdminBulkDeleteRouter } from './bulkDeleteRoute'
 import { superAdminPlatformSettingsRouter } from './platformSettingsRoute'
-import {superAdminTopTenRouter} from './topTenRoute'
+import { superAdminTopTenRouter } from './topTenRoute'
 import { superAdminRevenueRouter } from './revenueRoute'
+import { superAdminContentOwnerReportsRouter } from './contentOwnerReportsRoute'
 
 export const superAdminRouter = express.Router()
 
@@ -64,6 +65,7 @@ superAdminRouter.use('/bulk-delete', superAdminBulkDeleteRouter)
 superAdminRouter.use('/platform-settings', superAdminPlatformSettingsRouter)
 superAdminRouter.use('/top-10', superAdminTopTenRouter)
 superAdminRouter.use('/revenue', superAdminRevenueRouter)
+superAdminRouter.use('/content-owner-reports', superAdminContentOwnerReportsRouter)
 
 superAdminRouter.post(
   '/create-super-admin',

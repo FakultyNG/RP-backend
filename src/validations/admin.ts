@@ -54,7 +54,21 @@ export const editEpisodeSchema = Joi.object({
 })
   .oxor('trailerLink', 'trailer', 'trailerUploadId')
   .oxor('video', 'videoLink', 'videoUploadId')
-  .or('title', 'description', 'videoLink', 'trailerLink', 'video', 'trailer', 'videoUploadId', 'trailerUploadId', 'draft', 'recapStartSeconds', 'recapEndSeconds', 'introStartSeconds', 'introEndSeconds')
+  .or(
+    'title',
+    'description',
+    'videoLink',
+    'trailerLink',
+    'video',
+    'trailer',
+    'videoUploadId',
+    'trailerUploadId',
+    'draft',
+    'recapStartSeconds',
+    'recapEndSeconds',
+    'introStartSeconds',
+    'introEndSeconds',
+  )
 
 export const addMovieOrSkitSchema = Joi.object({
   title: STRING_SCHEMA.required(),
@@ -93,7 +107,10 @@ export const addMovieOrSkitSchema = Joi.object({
   draft: Joi.boolean().default(false),
 
   expiryDate: ISO_STRING_SCHEMA,
-
+  licensorEmail: Joi.string().trim().email().allow('', null),
+  ownerReportEnabled: Joi.boolean(),
+  ownerReportFrequency: Joi.string().valid('daily', 'weekly', 'monthly'),
+  ownerReportTimezone: Joi.string().trim().max(80),
 })
   .oxor('trailerLink', 'trailer', 'trailerUploadId')
   .oxor('video', 'videoLink', 'videoUploadId')
@@ -135,7 +152,10 @@ export const addSeriesSchema = Joi.object({
   genre: MONGO_DB_OBJECT_ID_ARRAY_SCHEMA.required(),
   cast: MONGO_DB_OBJECT_ID_ARRAY_SCHEMA.required(),
   expiryDate: ISO_STRING_SCHEMA,
-
+  licensorEmail: Joi.string().trim().email().allow('', null),
+  ownerReportEnabled: Joi.boolean(),
+  ownerReportFrequency: Joi.string().valid('daily', 'weekly', 'monthly'),
+  ownerReportTimezone: Joi.string().trim().max(80),
 }).oxor('trailerLink', 'trailer', 'trailerUploadId')
 
 export const addMusicVideoSchema = Joi.object({
@@ -172,7 +192,10 @@ export const addMusicVideoSchema = Joi.object({
   trailer: Joi.object().optional(),
   trailerUploadId: MONGO_DB_OBJECT_ID_SCHEMA.optional(),
   draft: Joi.boolean().default(false),
-
+  licensorEmail: Joi.string().trim().email().allow('', null),
+  ownerReportEnabled: Joi.boolean(),
+  ownerReportFrequency: Joi.string().valid('daily', 'weekly', 'monthly'),
+  ownerReportTimezone: Joi.string().trim().max(80),
 })
   .oxor('trailerLink', 'trailer', 'trailerUploadId')
   .oxor('video', 'videoLink', 'videoUploadId')
@@ -201,7 +224,6 @@ export const editVideoSchema = Joi.object({
   genre: MONGO_DB_OBJECT_ID_ARRAY_SCHEMA,
   cast: MONGO_DB_OBJECT_ID_ARRAY_SCHEMA,
 
-
   // files
   landscapePoster: Joi.object(),
   portraitPoster: Joi.object(),
@@ -222,6 +244,10 @@ export const editVideoSchema = Joi.object({
   trailer: Joi.object(),
   trailerUploadId: MONGO_DB_OBJECT_ID_SCHEMA,
   removeTrailer: Joi.boolean(),
+  licensorEmail: Joi.string().trim().email().allow('', null),
+  ownerReportEnabled: Joi.boolean(),
+  ownerReportFrequency: Joi.string().valid('daily', 'weekly', 'monthly'),
+  ownerReportTimezone: Joi.string().trim().max(80),
 })
   .oxor('videoLink', 'video', 'videoUploadId', 'removeVideo')
   .oxor('trailerLink', 'trailer', 'trailerUploadId', 'removeTrailer')
@@ -267,7 +293,10 @@ export const addLiveSchema = Joi.object({
   upcoming: Joi.boolean(),
   popular: Joi.boolean(),
   location: STRING_SCHEMA.required(),
-
+  licensorEmail: Joi.string().trim().email().allow('', null),
+  ownerReportEnabled: Joi.boolean(),
+  ownerReportFrequency: Joi.string().valid('daily', 'weekly', 'monthly'),
+  ownerReportTimezone: Joi.string().trim().max(80),
 })
 
 export const createUpcomingEventSchema = Joi.object({
@@ -341,11 +370,7 @@ export const addFeaturedContentSchema = {
 
 export const replaceTopTenSchema = {
   body: Joi.object({
-    videoIds: Joi.array()
-      .items(MONGO_DB_OBJECT_ID_SCHEMA.required())
-      .max(10)
-      .unique()
-      .required(),
+    videoIds: Joi.array().items(MONGO_DB_OBJECT_ID_SCHEMA.required()).max(10).unique().required(),
   }),
 }
 
@@ -451,7 +476,9 @@ export const createAdSchema = Joi.object({
   title: STRING_SCHEMA.required(),
   type: STRING_SCHEMA.valid('mobile').required(),
   brand: STRING_SCHEMA.required(),
-  link: Joi.string().uri({ scheme: ['http', 'https'] }).required(),
+  link: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
   cta: STRING_SCHEMA.required(),
   duration: Joi.number().min(0).default(0),
   start: STRING_SCHEMA.isoDate().required(),
@@ -498,7 +525,9 @@ export const sendPushNotificationSchema = {
 
 export const createHomeAdSchema = Joi.object({
   title: STRING_SCHEMA.required(),
-  link: Joi.string().uri({ scheme: ['http', 'https'] }).required(),
+  link: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
   start: STRING_SCHEMA.isoDate().required(),
   expiry: STRING_SCHEMA.isoDate().required(),
   active: Joi.boolean().required(),
@@ -509,7 +538,9 @@ export const updateAdSchema = Joi.object({
   title: STRING_SCHEMA.required(),
   type: STRING_SCHEMA.valid('mobile').required(),
   brand: STRING_SCHEMA.required(),
-  link: Joi.string().uri({ scheme: ['http', 'https'] }).required(),
+  link: Joi.string()
+    .uri({ scheme: ['http', 'https'] })
+    .required(),
   cta: STRING_SCHEMA.required(),
   duration: Joi.number().min(0).default(0),
   start: STRING_SCHEMA.isoDate().required(),

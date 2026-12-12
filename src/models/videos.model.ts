@@ -174,6 +174,20 @@ const schema = new Schema(
     trailerLink: String,
     artistName: String,
 
+    // Optional view-only sales reporting for the content licensor/owner.
+    // The report is disabled until an email and cadence are explicitly set.
+    licensorEmail: { type: String, trim: true, lowercase: true, default: null },
+    ownerReportEnabled: { type: Boolean, default: false },
+    ownerReportFrequency: {
+      type: String,
+      enum: ['daily', 'weekly', 'monthly'],
+      default: 'weekly',
+    },
+    ownerReportTimezone: { type: String, default: 'Africa/Lagos' },
+    ownerReportTokenVersion: { type: Number, default: 1 },
+    ownerReportNextAt: Date,
+    ownerReportLastAt: Date,
+
     active: {
       type: Boolean,
       default: true,

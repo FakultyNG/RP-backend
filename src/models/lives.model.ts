@@ -114,6 +114,19 @@ const schema = new Schema(
       enum: validCurrencies,
     },
 
+    // Optional view-only sales reporting for the content licensor/owner.
+    licensorEmail: { type: String, trim: true, lowercase: true, default: null },
+    ownerReportEnabled: { type: Boolean, default: false },
+    ownerReportFrequency: {
+      type: String,
+      enum: ['daily', 'weekly', 'monthly'],
+      default: 'weekly',
+    },
+    ownerReportTimezone: { type: String, default: 'Africa/Lagos' },
+    ownerReportTokenVersion: { type: Number, default: 1 },
+    ownerReportNextAt: Date,
+    ownerReportLastAt: Date,
+
     type: {
       type: String,
       enum: ['channel', 'event', 'tvshow', 'podcast', 'sport'],
