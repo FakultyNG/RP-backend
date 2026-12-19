@@ -44,6 +44,7 @@ customerRouter.post(
 )
 
 customerRouter.post('/general-signin', OnboardingController.signIn)
+customerRouter.post('/apple-signin', OnboardingController.appleSignIn)
 customerRouter.get('/verification/get-token', OnboardingController.getVerificationToken)
 customerRouter.post('/signup/verifyaccount', OnboardingController.verifyAccount)
 customerRouter.use('/general', GeneralRouter)

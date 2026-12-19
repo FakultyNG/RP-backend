@@ -86,6 +86,16 @@ export class OnboardingController {
     })
   })
 
+  static appleSignIn = Catch.async(async (req, res) => {
+    const { identityToken, firstName, lastName } = req.body
+
+    sendResponse({
+      res,
+      message: 'Sign in with Apple successful',
+      data: await AuthenticationService.signInWithApple(identityToken, firstName, lastName),
+    })
+  })
+
   static authTokenValidity = Catch.async(async (req, res) => {
     const { token } = req.query
 

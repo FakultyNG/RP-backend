@@ -324,6 +324,7 @@ src
 
 - `POST /api/auth/register` - User registration
 - `POST /api/auth/login` - User login
+- `POST /api/v1/customers/apple-signin` - Sign in with Apple (body: `identityToken`, optional `firstName` and `lastName`)
 - `POST /api/auth/refresh` - Refresh token
 - `POST /api/auth/logout` - User logout
 

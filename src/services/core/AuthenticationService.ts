@@ -1,4 +1,6 @@
 import { UserDocument, UserModel, UserSchema } from '../../models/users.model'
+import { createPublicKey, randomBytes } from 'node:crypto'
+import { decode, verify } from 'jsonwebtoken'
 import { SettingsModel } from '../../models/userSettings.model'
 import { UserRepo } from '../../repositories/UserRepo'
 import { authCode } from '../../utils/strGen'
@@ -22,6 +24,60 @@ interface CreateUserInput {
 }
 
 export class AuthenticationService {
+  private static appleKeysCache: { expiresAt: number; keys: Record<string, any> } | undefined
+
+  private static appleKeys = async () => {
+    if (this.appleKeysCache && this.appleKeysCache.expiresAt > Date.now()) {
+      return this.appleKeysCache.keys
+    }
+
+    const response = await fetch('https://appleid.apple.com/auth/keys')
+    if (!response.ok) throw new OperationalError('Unable to verify Apple sign in', 503)
+
+    const body = (await response.json()) as { keys?: Array<Record<string, any>> }
+    const keys = Object.fromEntries((body.keys ?? []).map((key) => [key.kid, key]))
+    this.appleKeysCache = { keys, expiresAt: Date.now() + 60 * 60 * 1000 }
+    return keys
+  }
+
+  private static verifyAppleIdentityToken = async (identityToken: string) => {
+    const decoded = decode(identityToken, { complete: true })
+    const header = decoded && typeof decoded === 'object' ? decoded.header : undefined
+    const kid = header?.kid
+
+    if (header?.alg !== 'RS256' || typeof kid !== 'string') {
+      throw new OperationalError('Invalid Apple identity token', 401)
+    }
+
+    const appleKey = (await this.appleKeys())[kid]
+    if (!appleKey) throw new OperationalError('Invalid Apple identity token', 401)
+
+    try {
+      const payload = verify(
+        identityToken,
+        createPublicKey({ key: appleKey, format: 'jwk' }),
+        {
+          algorithms: ['RS256'],
+          issuer: 'https://appleid.apple.com',
+          audience: env.APPLE_BUNDLE_ID,
+        },
+      )
+
+      if (typeof payload === 'string' || !payload.sub) {
+        throw new OperationalError('Apple identity token is incomplete', 401)
+      }
+
+      return {
+        sub: payload.sub,
+        email: typeof payload.email === 'string' ? payload.email.toLowerCase().trim() : undefined,
+        emailVerified: payload.email_verified === true || payload.email_verified === 'true',
+      }
+    } catch (error) {
+      if (error instanceof OperationalError) throw error
+      throw new OperationalError('Invalid Apple identity token', 401)
+    }
+  }
+
   protected static _handleUserImageUpload = async (user: UserDocument, image?: MulterFile) => {
     if (!image) return
 
@@ -403,6 +459,63 @@ export class AuthenticationService {
     }).sendVerifyEmail(pin)
 
     throw new OperationalError('Please check your email for your verification code', 400)
+  }
+
+  static signInWithApple = async (identityToken: string, firstName?: string, lastName?: string) => {
+    if (!identityToken || typeof identityToken !== 'string') {
+      throw new OperationalError('Apple identity token is required', 400)
+    }
+
+    const appleIdentity = await this.verifyAppleIdentityToken(identityToken)
+    let userDocument = await UserModel.findOne({ apple_sub: appleIdentity.sub })
+
+    // Linking by Apple's verified email lets existing customers use Apple
+    // without creating a second account. The durable lookup thereafter is the
+    // Apple subject, including for private relay addresses.
+    if (!userDocument && appleIdentity.email && appleIdentity.emailVerified) {
+      userDocument = await UserModel.findOne({ email: appleIdentity.email, role: 'customer' })
+      if (userDocument) {
+        userDocument.apple_sub = appleIdentity.sub
+        await userDocument.save()
+      }
+    }
+
+    if (!userDocument) {
+      if (!appleIdentity.email) {
+        throw new OperationalError('Apple did not provide an email for this account', 401)
+      }
+
+      const generatedPassword = randomBytes(32).toString('hex')
+      userDocument = await new UserModel({
+        first_name: (firstName?.trim() || 'Apple User').slice(0, 80),
+        last_name: (lastName?.trim() || '').slice(0, 80),
+        email: appleIdentity.email,
+        apple_sub: appleIdentity.sub,
+        password: await Password.encrypt(generatedPassword),
+        role: 'customer',
+        verified: true,
+        approved: true,
+      }).save()
+      await this._autoCreateUserSettingsOnSignUp(userDocument._id)
+    }
+
+    userDocument.throwIfDeleted()
+    if (userDocument.role !== 'customer') {
+      throw new OperationalError('Apple sign in is available for customer accounts only', 403)
+    }
+    if (userDocument.suspended) throw new OperationalError('you have been suspended from using our services, contact the admin', 403)
+
+    const payload = TokenManager.makePayload(userDocument)
+    const accessToken = TokenManager.sign('access', payload)
+    const refreshToken = TokenManager.sign('refresh', payload)
+
+    return {
+      _id: userDocument._id,
+      email: userDocument.email,
+      role: userDocument.role,
+      accessToken,
+      refreshToken,
+    }
   }
 
   static verifyAccount = async (email: string, token: number) => {

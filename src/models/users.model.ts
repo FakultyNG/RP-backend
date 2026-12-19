@@ -30,6 +30,15 @@ const schema = new Schema(
       match: [/^[^\s@]+@[^\s@]+\.[^\s@]+$/, 'Please fill a valid email address'],
     },
 
+    // Stable subject supplied by Sign in with Apple. Apple may provide a
+    // private relay email, so the subject is the account's durable identity.
+    apple_sub: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+    },
+
     country_code: {
       type: String,
       trim: true,
