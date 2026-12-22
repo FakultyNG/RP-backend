@@ -136,11 +136,12 @@ export class SharedController extends UploadMediaUtils {
     const genreId = stringQuery(req.query.genreId)
     const categoryId = stringQuery(req.query.categoryId)
     const sort = stringQuery(req.query.sort)
+    const format = stringQuery(req.query.format)
     const validTypes = ['movie', 'series', 'music-video', 'skit'] as const
     const validAccess = ['free', 'premium', 'original'] as const
     const validSort = ['recommended', 'newest', 'popular', 'az'] as const
     const hasCatalogueFilters = Boolean(
-      search || type || access || genreId || categoryId || (sort && sort !== 'recommended'),
+      search || type || access || genreId || categoryId || format || (sort && sort !== 'recommended'),
     )
 
     if (genreId && !isValidObjectId(genreId)) {
@@ -164,6 +165,7 @@ export class SharedController extends UploadMediaUtils {
           sort: validSort.includes(sort as any)
             ? (sort as (typeof validSort)[number])
             : 'recommended',
+          format: format === 'vertical' ? 'vertical' : undefined,
         })
       : await PersonalizedContentService.getRecommendations(
           user,

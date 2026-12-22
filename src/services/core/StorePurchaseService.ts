@@ -109,16 +109,20 @@ export class StorePurchaseService {
     }
   }
 
-  private static productId(provider: StoreProvider, target: PurchaseTarget) {
+  private static productId(provider: StoreProvider, target: PurchaseTarget, vertical = false) {
     if (provider === 'apple') {
-      return target === 'season' ? env.APPLE_SEASON_PRODUCT_ID : env.APPLE_MOVIE_PRODUCT_ID
+      return target === 'season'
+        ? vertical ? env.APPLE_VERTICAL_SEASON_PRODUCT_ID : env.APPLE_SEASON_PRODUCT_ID
+        : env.APPLE_MOVIE_PRODUCT_ID
     }
-    return target === 'season' ? env.GOOGLE_SEASON_PRODUCT_ID : env.GOOGLE_MOVIE_PRODUCT_ID
+    return target === 'season'
+      ? vertical ? env.GOOGLE_VERTICAL_SEASON_PRODUCT_ID : env.GOOGLE_SEASON_PRODUCT_ID
+      : env.GOOGLE_MOVIE_PRODUCT_ID
   }
 
   private static async resolveTarget(videoId: string, seasonId?: string) {
     const video = await VideoModel.findById(videoId).select(
-      'type vidClass isReeplayOriginal title active',
+      'type format vidClass isReeplayOriginal title active',
     )
     if (!video || !video.active) throw new OperationalError('Content is unavailable', 404)
     if (video.vidClass !== 'premium') {
@@ -131,11 +135,11 @@ export class StorePurchaseService {
         '_id serial_number video',
       )
       if (!season) throw new OperationalError('Season was not found for this series', 404)
-      return { video, season, target: 'season' as const }
+      return { video, season, target: 'season' as const, vertical: video.format === 'vertical' }
     }
 
     if (seasonId) throw new OperationalError('A season is only valid for series', 400)
-    return { video, season: null, target: 'movie' as const }
+    return { video, season: null, target: 'movie' as const, vertical: false }
   }
 
   static getProductsForContent = async ({
@@ -147,7 +151,7 @@ export class StorePurchaseService {
     videoId: string
     seasonId?: string
   }) => {
-    const { video, season, target } = await this.resolveTarget(videoId, seasonId)
+    const { video, season, target, vertical } = await this.resolveTarget(videoId, seasonId)
     const canPurchase = Boolean(currentUser._id) && currentUser.role !== 'guest'
     return {
       target,
@@ -156,12 +160,14 @@ export class StorePurchaseService {
       accessDays: env.CONTENT_ACCESS_DAYS,
       referencePrice: {
         amount:
-          target === 'season' ? env.PREMIUM_SEASON_PRICE_USD : env.PREMIUM_MOVIE_PRICE_USD,
+          target === 'season'
+            ? (season?.storePriceUsd ?? (vertical ? env.VERTICAL_SEASON_PRICE_USD : env.PREMIUM_SEASON_PRICE_USD))
+            : env.PREMIUM_MOVIE_PRICE_USD,
         currency: 'USD',
       },
       products: {
-        apple: this.productId('apple', target),
-        google: this.productId('google', target),
+        apple: this.productId('apple', target, vertical),
+        google: this.productId('google', target, vertical),
       },
       // Product identifiers are safe to expose to guest sessions and are
       // required for StoreKit/Play Billing to return the localized display
@@ -187,7 +193,7 @@ export class StorePurchaseService {
     seasonId?: string
   }) => {
     denyGuestUser(currentUser)
-    const { video, season, target } = await this.resolveTarget(videoId, seasonId)
+    const { video, season, target, vertical } = await this.resolveTarget(videoId, seasonId)
     const activeEntitlement = await this.activeEntitlement({
       userId: currentUser._id,
       videoId: video._id,
@@ -196,7 +202,7 @@ export class StorePurchaseService {
     if (activeEntitlement) {
       throw new OperationalError('Content access is already active', 409)
     }
-    const productId = this.productId(provider, target)
+    const productId = this.productId(provider, target, vertical)
     const expiresAt = new Date(Date.now() + PURCHASE_INTENT_LIFETIME_MS)
     const accountToken = provider === 'apple' ? crypto.randomUUID() : undefined
     const intent = await StorePurchaseIntentModel.create({
@@ -562,8 +568,8 @@ export class StorePurchaseService {
     }
 
     if (!videoId) throw new OperationalError('videoId is required', 400)
-    const { target, season, video } = await this.resolveTarget(videoId, seasonId)
-    if (input.productId !== this.productId(input.provider, target)) {
+    const { target, season, video, vertical } = await this.resolveTarget(videoId, seasonId)
+    if (input.productId !== this.productId(input.provider, target, vertical)) {
       throw new OperationalError('Incorrect store product for this content', 400)
     }
     if (
@@ -620,7 +626,9 @@ export class StorePurchaseService {
     }
 
     const referencePrice =
-      target === 'season' ? env.PREMIUM_SEASON_PRICE_USD : env.PREMIUM_MOVIE_PRICE_USD
+      target === 'season'
+        ? (season?.storePriceUsd ?? (vertical ? env.VERTICAL_SEASON_PRICE_USD : env.PREMIUM_SEASON_PRICE_USD))
+        : env.PREMIUM_MOVIE_PRICE_USD
     const grossAmount = transaction.price ?? referencePrice
     const currency = transaction.currency ?? 'USD'
     const accounting = await RevenueAccountingService.calculate({

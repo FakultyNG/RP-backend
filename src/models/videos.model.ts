@@ -3,6 +3,7 @@ import { PhotoSchema } from './commonSchema'
 import { addYears, addYearsClone } from '../utils/date'
 
 export const videoTypes = ['movie', 'series', 'music-video', 'skit'] as const
+export const videoFormats = ['standard', 'vertical'] as const
 
 const schema = new Schema(
   {
@@ -21,6 +22,13 @@ const schema = new Schema(
       type: String,
       enum: videoTypes,
       required: true,
+    },
+
+    format: {
+      type: String,
+      enum: videoFormats,
+      default: 'standard',
+      index: true,
     },
 
     landscapePhoto: {

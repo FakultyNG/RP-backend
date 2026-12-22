@@ -71,6 +71,7 @@ type FetchLibraryParams = {
   genreId?: string
   categoryId?: string
   sort?: 'recommended' | 'newest' | 'popular' | 'az'
+  format?: 'standard' | 'vertical'
 }
 
 type FetchRelatedInput = {
@@ -955,6 +956,7 @@ export class VideoRepo {
     genreId,
     categoryId,
     sort = 'recommended',
+    format,
   }: FetchLibraryParams) => {
     const match: Record<string, unknown> = {
       active: true,
@@ -964,6 +966,7 @@ export class VideoRepo {
       $or: [{ upcoming: { $ne: true } }, { releaseDate: { $lte: new Date() } }],
     }
     match.type = type ?? { $ne: 'music-video' }
+    if (format) match.format = format
     if (search)
       match.title = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
     if (genreId) match.genre = toObjectId(genreId)

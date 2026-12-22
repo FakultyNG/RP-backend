@@ -120,6 +120,7 @@ export const env = getValidEnv({
   PAYOUT_SERVICE_CHARGE: setToNumberWithDefault('PAYOUT_SERVICE_CHARGE', 15),
   PREMIUM_MOVIE_PRICE_USD: setToNumberWithDefault('PREMIUM_MOVIE_PRICE_USD_CENTS', 59) / 100,
   PREMIUM_SEASON_PRICE_USD: setToNumberWithDefault('PREMIUM_SEASON_PRICE_USD_CENTS', 159) / 100,
+  VERTICAL_SEASON_PRICE_USD: setToNumberWithDefault('VERTICAL_SEASON_PRICE_USD_CENTS', 99) / 100,
   CONTENT_ACCESS_DAYS: setToNumberWithDefault('CONTENT_ACCESS_DAYS', 30),
   APPLE_MOVIE_PRODUCT_ID:
     process.env.APPLE_MOVIE_PRODUCT_ID ?? 'app.reeplay.ppv.movie.30d',
@@ -129,6 +130,10 @@ export const env = getValidEnv({
     process.env.GOOGLE_MOVIE_PRODUCT_ID ?? 'reeplay_ppv_movie_30d',
   GOOGLE_SEASON_PRODUCT_ID:
     process.env.GOOGLE_SEASON_PRODUCT_ID ?? 'reeplay_ppv_season_30d',
+  APPLE_VERTICAL_SEASON_PRODUCT_ID:
+    process.env.APPLE_VERTICAL_SEASON_PRODUCT_ID ?? 'app.reeplay.ppv.vertical-season.30d',
+  GOOGLE_VERTICAL_SEASON_PRODUCT_ID:
+    process.env.GOOGLE_VERTICAL_SEASON_PRODUCT_ID ?? 'reeplay_ppv_vertical_season_30d',
   APPLE_IAP_ISSUER_ID: process.env.APPLE_IAP_ISSUER_ID ?? '',
   APPLE_IAP_KEY_ID: process.env.APPLE_IAP_KEY_ID ?? '',
   APPLE_IAP_PRIVATE_KEY_BASE64: process.env.APPLE_IAP_PRIVATE_KEY_BASE64 ?? '',

@@ -33,6 +33,14 @@ const schema = new Schema({
     default: null,
   },
 
+  // Optional override for vertical-drama seasons. Existing seasons continue
+  // to use the global season price and product identifiers.
+  storePriceUsd: {
+    type: Number,
+    min: 0,
+    default: null,
+  },
+
   commentsCount: {
     type: Number,
     default: 0,
