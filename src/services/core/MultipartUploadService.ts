@@ -223,6 +223,21 @@ export class MultipartUploadService {
     session?: ClientSession | null
   }) => {
     if (!Types.ObjectId.isValid(videoUploadId)) throw new OperationalError('Invalid completed upload id', 400)
+    const alreadyClaimed = await MultipartUploadModel.findOne({
+      adminId,
+      videoUploadId,
+      status: 'completed',
+      mediaKind,
+      target,
+      claimedParentId: parentId,
+    })
+    if (alreadyClaimed) {
+      const existingUpload = await VideoUploadModel.findOne({
+        _id: videoUploadId,
+        parentId,
+      })
+      if (existingUpload) return existingUpload
+    }
     const uploadSession = await MultipartUploadModel.findOneAndUpdate(
       {
         adminId,
