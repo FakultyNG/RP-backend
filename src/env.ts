@@ -131,9 +131,13 @@ export const env = getValidEnv({
   GOOGLE_SEASON_PRODUCT_ID:
     process.env.GOOGLE_SEASON_PRODUCT_ID ?? 'reeplay_ppv_season_30d',
   APPLE_VERTICAL_SEASON_PRODUCT_ID:
-    process.env.APPLE_VERTICAL_SEASON_PRODUCT_ID ?? 'app.reeplay.ppv.vertical-season.30d',
+    process.env.APPLE_VERTICAL_SEASON_PRODUCT_ID ?? 'app.reeplay.ppv.short.30d',
   GOOGLE_VERTICAL_SEASON_PRODUCT_ID:
-    process.env.GOOGLE_VERTICAL_SEASON_PRODUCT_ID ?? 'reeplay_ppv_vertical_season_30d',
+    process.env.GOOGLE_VERTICAL_SEASON_PRODUCT_ID ?? 'reeplay_ppv_shorts_30d',
+  APPLE_SHORTFILM_PRODUCT_ID:
+    process.env.APPLE_SHORTFILM_PRODUCT_ID ?? 'app.reeplay.ppv.shortfilms.30d',
+  GOOGLE_SHORTFILM_PRODUCT_ID:
+    process.env.GOOGLE_SHORTFILM_PRODUCT_ID ?? 'reeplay_ppv_shortfilms_30d',
   APPLE_IAP_ISSUER_ID: process.env.APPLE_IAP_ISSUER_ID ?? '',
   APPLE_IAP_KEY_ID: process.env.APPLE_IAP_KEY_ID ?? '',
   APPLE_IAP_PRIVATE_KEY_BASE64: process.env.APPLE_IAP_PRIVATE_KEY_BASE64 ?? '',

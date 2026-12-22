@@ -3,7 +3,7 @@ import { PhotoSchema } from './commonSchema'
 import { addYears, addYearsClone } from '../utils/date'
 
 export const videoTypes = ['movie', 'series', 'music-video', 'skit'] as const
-export const videoFormats = ['standard', 'vertical'] as const
+export const videoFormats = ['standard', 'vertical', 'short-film'] as const
 
 const schema = new Schema(
   {

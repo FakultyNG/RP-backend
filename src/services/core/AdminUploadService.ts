@@ -145,7 +145,12 @@ export class AdminUploadService {
   protected static _getVideoDocument = ({ data, type, adminId }: AddVideoParams) => {
     const videoDoc = new VideoModel({
       type,
-      format: type === 'series' && data.format === 'vertical' ? 'vertical' : 'standard',
+      format:
+        type === 'series' && data.format === 'vertical'
+          ? 'vertical'
+          : type === 'movie' && data.format === 'short-film'
+            ? 'short-film'
+            : 'standard',
       adminId: adminId,
       title: data.title,
       primaryColor: data.primaryColor,
@@ -609,7 +614,7 @@ export class AdminUploadService {
     }
     videoDocument.adminId = toObjectId(adminId)
     if (data.vidClass !== undefined) videoDocument.vidClass = data.vidClass as any
-    if (data.format !== undefined && videoDocument.type === 'series') {
+    if (data.format !== undefined && (videoDocument.type === 'series' || videoDocument.type === 'movie')) {
       videoDocument.format = data.format as any
     }
     if (data.isReeplayOriginal !== undefined || data.vidClass === 'free') {
@@ -827,7 +832,7 @@ export class AdminUploadService {
     const { page, limit } = QueryParamsFeatures.paginagteParams(query)
 
     const queryParams: FetchVideosParams = {
-      prevStages: [{ $match: { type } }],
+      prevStages: [{ $match: { type, ...(query.format === 'short-film' ? { format: 'short-film' } : {}) } }],
       excludeExpired: false,
       excludePreReleased: false,
       // Admins must still be able to see and diagnose uploads while HLS
@@ -1105,7 +1110,7 @@ export type MovieData = {
   ownerReportTimezone?: string
 
   isReeplayOriginal?: boolean
-  format?: 'standard' | 'vertical'
+  format?: 'standard' | 'vertical' | 'short-film'
 
   active?: boolean
   showViews?: boolean

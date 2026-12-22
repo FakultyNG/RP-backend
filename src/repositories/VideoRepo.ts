@@ -71,7 +71,7 @@ type FetchLibraryParams = {
   genreId?: string
   categoryId?: string
   sort?: 'recommended' | 'newest' | 'popular' | 'az'
-  format?: 'standard' | 'vertical'
+  format?: 'standard' | 'vertical' | 'short-film'
 }
 
 type FetchRelatedInput = {

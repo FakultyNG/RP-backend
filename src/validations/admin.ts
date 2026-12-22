@@ -104,6 +104,7 @@ export const addMovieOrSkitSchema = Joi.object({
   videoLink: STRING_SCHEMA.optional(),
   vidClass: VIDEO_CLASS_SCHEMA.required(),
   isReeplayOriginal: Joi.boolean(),
+  format: Joi.string().valid('standard', 'short-film').default('standard'),
   draft: Joi.boolean().default(false),
 
   expiryDate: ISO_STRING_SCHEMA,
@@ -213,7 +214,7 @@ export const editVideoSchema = Joi.object({
   pg: STRING_SCHEMA,
   vidClass: VIDEO_CLASS_SCHEMA,
   isReeplayOriginal: Joi.boolean(),
-  format: Joi.string().valid('standard', 'vertical'),
+  format: Joi.string().valid('standard', 'vertical', 'short-film'),
   releasedDate: ISO_STRING_SCHEMA,
   runtime: STRING_SCHEMA,
   defaultRating: STRING_SCHEMA.pattern(FLOATS_REG),

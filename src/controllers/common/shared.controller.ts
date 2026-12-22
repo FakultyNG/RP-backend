@@ -165,7 +165,7 @@ export class SharedController extends UploadMediaUtils {
           sort: validSort.includes(sort as any)
             ? (sort as (typeof validSort)[number])
             : 'recommended',
-          format: format === 'vertical' ? 'vertical' : undefined,
+          format: format === 'vertical' || format === 'short-film' ? format : undefined,
         })
       : await PersonalizedContentService.getRecommendations(
           user,
