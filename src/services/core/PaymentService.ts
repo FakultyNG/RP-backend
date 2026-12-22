@@ -32,6 +32,7 @@ import { toObjectId } from '../../repositories/VideoRepo'
 import { Flutterwave } from '../../paymentIntegration/flutterwave'
 import { WavePayment } from '../../paymentIntegration/wave'
 import { StorePurchaseService } from './StorePurchaseService'
+import { StorePurchaseModel } from '../../models/storePurchase.model'
 import { SeasonModel } from '../../models/seasons.model'
 
 type PaystackTransaction = Awaited<ReturnType<typeof Paystack.verifyPayment>>
@@ -871,8 +872,10 @@ export class PaymentService {
         },
       },
 
-      { $skip: skip },
-      { $limit: limit },
+      // Fetch enough legacy records to merge with App Store / Google Play
+      // purchases before applying the final page window below.
+      { $sort: { createdAt: -1 } },
+      { $limit: skip + limit },
 
       {
         $lookup: {
@@ -982,7 +985,45 @@ export class PaymentService {
       { $unset: ['isUsed', '__v', 'userId', 'videoId', 'liveId', 'vote'] },
     ])
 
-    return payments
+    const storePurchases = await StorePurchaseModel.find({
+      userId: toObjectId(userId),
+      status: { $in: ['verified', 'revoked'] },
+    })
+      .sort({ purchasedAt: -1, createdAt: -1 })
+      .limit(skip + limit)
+      .lean()
+
+    const storePaymentHistory = storePurchases.map((purchase) => ({
+      _id: purchase._id,
+      liveId: NO_MATCH,
+      currency: purchase.currency ?? 'USD',
+      amount: purchase.price ?? 0,
+      fullName: '',
+      email: '',
+      status: purchase.status === 'verified' ? 'success' : 'reversed',
+      method: purchase.provider,
+      storeDetails: true,
+      useCase: 'video-watch-premium',
+      createdAt: purchase.purchasedAt ?? purchase.createdAt,
+      updatedAt: purchase.updatedAt,
+      videoDetails: purchase.contentTitle
+        ? {
+            _id: purchase.videoId,
+            title: purchase.contentTitle,
+            type: purchase.contentType,
+            description: '',
+            createdAt: purchase.createdAt,
+            updatedAt: purchase.updatedAt,
+          }
+        : undefined,
+      provider: purchase.provider,
+      transactionId: purchase.transactionId,
+      productId: purchase.productId,
+    }))
+
+    return [...payments, ...storePaymentHistory]
+      .sort((left, right) => new Date(right.createdAt).getTime() - new Date(left.createdAt).getTime())
+      .slice(skip, skip + limit)
   }
 
   static setPaymentShouldStoreDetails = async (paymentId: string, shouldStore: boolean) => {
