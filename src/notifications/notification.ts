@@ -168,11 +168,12 @@ export class Notification {
   }
 
   static getEligibleDeviceTokens = async (audience: NotificationAudience = 'all') => {
-    void audience
-    // Notification preferences are intentionally a single global switch on
-    // mobile. Keep the audience argument for automated event compatibility,
-    // but do not filter by retired per-category settings.
-    const settingsFilter: Record<string, unknown> = { allow_notifications: true }
+    // New-arrival notifications are explicitly opt-in. Other notification
+    // types retain the master notification switch until their own preference
+    // controls are exposed in the app.
+    const settingsFilter: Record<string, unknown> = audience === 'new_arrivals'
+      ? { allow_notifications: true, new_arrivals: true }
+      : { allow_notifications: true }
     const userIds = await SettingsModel.distinct('user_id', settingsFilter)
     if (userIds.length === 0) return []
     return UserDeviceModel.distinct('device_token', { user_id: { $in: userIds } })

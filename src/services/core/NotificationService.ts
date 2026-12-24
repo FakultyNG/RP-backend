@@ -129,7 +129,10 @@ export class NotificationService {
       throw error
     }
 
-    const userIds = await SettingsModel.distinct('user_id', { allow_notifications: true })
+    const settingsFilter = audience === 'new_arrivals'
+      ? { allow_notifications: true, new_arrivals: true }
+      : { allow_notifications: true }
+    const userIds = await SettingsModel.distinct('user_id', settingsFilter)
     if (userIds.length > 0) {
       await UserNotificationModel.insertMany(
         userIds.map(user => ({

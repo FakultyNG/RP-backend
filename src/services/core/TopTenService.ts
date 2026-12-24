@@ -9,6 +9,14 @@ import {OperationalError} from '../../utils/OperationalError'
 
 export const TOP_TEN_LIMIT = 10
 
+type TopTenAvailabilityStatus = 'available' | 'processing' | 'unavailable'
+
+type TopTenAvailability = {
+  availabilityStatus: TopTenAvailabilityStatus
+  availabilityReason: string
+  availableOnHome: boolean
+}
+
 export const normalizeTopTenVideoIds = (videoIds: unknown): string[] => {
   if (!Array.isArray(videoIds)) {
     throw new OperationalError('videoIds must be an array', 400)
@@ -33,8 +41,30 @@ export class TopTenService {
     return (config?.videoIds ?? []).map(id => id.toString()).slice(0, TOP_TEN_LIMIT)
   }
 
+  private static async reconcileIds(configuredIds: string[]) {
+    if (configuredIds.length === 0) return configuredIds
+
+    const publicVods = await VideoRepo.fetchTopTen(configuredIds)
+    const eligibleIds = publicVods.map(video => video._id.toString())
+    const candidates = await VideoRepo.fetchTopTenCandidates(50)
+    const replacementIds = candidates
+      .map(candidate => candidate._id.toString())
+      .filter(id => !eligibleIds.includes(id))
+    const reconciledIds = [...eligibleIds, ...replacementIds].slice(0, TOP_TEN_LIMIT)
+
+    if (reconciledIds.join(',') !== configuredIds.join(',')) {
+      await TopTenModel.findOneAndUpdate(
+        {key: 'home'},
+        {$set: {videoIds: reconciledIds}},
+        {upsert: true, new: true, runValidators: true, setDefaultsOnInsert: true},
+      )
+    }
+
+    return reconciledIds.length > 0 ? reconciledIds : configuredIds
+  }
+
   static async getPublic(currentUser: LoggedInUser) {
-    const ids = await this.configuredIds()
+    const ids = await this.reconcileIds(await this.configuredIds())
     if (ids.length === 0) return []
     const vods = await VideoRepo.fetchTopTen(ids)
     return MovieMediaSourcesUtils.resolveMediaSources(
@@ -44,10 +74,62 @@ export class TopTenService {
   }
 
   static async getAdmin() {
-    const ids = await this.configuredIds()
-    if (ids.length === 0) return []
+    const configuredIds = await this.configuredIds()
+    if (configuredIds.length === 0) return []
+
+    // Keep the editorial list useful when a title later becomes inactive,
+    // expires, or fails processing. Public Top 10 uses the same eligibility
+    // query, so these are exactly the titles that can appear on Home.
+    const ids = await this.reconcileIds(configuredIds)
+    const publicVods = await VideoRepo.fetchTopTen(ids)
+    const eligibleIds = publicVods.map(video => video._id.toString())
     const vods = await VideoRepo.fetchTopTen(ids, true)
-    return MovieMediaSourcesUtils.resolveMediaSources(vods, '720p')
+    const rawVideos = await VideoModel.find({_id: {$in: ids}})
+      .select('active releaseDate expiryDate isVideoReady isTrailerReady type draft')
+      .lean()
+    const rawById = new Map(rawVideos.map(video => [video._id.toString(), video]))
+    const publicIdSet = new Set(eligibleIds)
+    const now = new Date()
+
+    const resolved = await MovieMediaSourcesUtils.resolveMediaSources(vods, '720p') as Array<{
+      _id: {toString(): string}
+      [key: string]: unknown
+    }>
+    return resolved.map(video => {
+      const raw = rawById.get(video._id.toString())
+      let availability: TopTenAvailability = {
+        availabilityStatus: 'available',
+        availabilityReason: 'Available on Home',
+        availableOnHome: publicIdSet.has(video._id.toString()),
+      }
+
+      if (!publicIdSet.has(video._id.toString()) && raw) {
+        const released = raw.releaseDate == null || raw.releaseDate <= now
+        const unexpired = raw.expiryDate == null || raw.expiryDate > now
+        const ready = raw.type === 'series' ||
+          (raw.isVideoReady === true && raw.isTrailerReady === true)
+
+        availability = {
+          availabilityStatus: ready ? 'unavailable' : 'processing',
+          availabilityReason: !raw.active
+            ? 'Inactive'
+            : !released
+              ? 'Scheduled for release'
+              : !unexpired
+                ? 'Expired'
+                : raw.draft === true
+                  ? 'Draft'
+                  : raw.type === 'series'
+                    ? 'No ready episode is available'
+                    : !raw.isVideoReady
+                      ? 'Main video is still processing'
+                      : 'Trailer is still processing',
+          availableOnHome: false,
+        }
+      }
+
+      return {...video, ...availability}
+    })
   }
 
   static async replace(videoIds: unknown) {
@@ -90,7 +172,7 @@ export class TopTenService {
   }
 
   static async autoRank() {
-    const candidates = await VideoRepo.fetchTopTenCandidates()
+    const candidates = await VideoRepo.fetchTopTenCandidates(TOP_TEN_LIMIT)
     return this.replace(candidates.map(candidate => candidate._id.toString()))
   }
 }

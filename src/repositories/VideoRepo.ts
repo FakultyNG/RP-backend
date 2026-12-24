@@ -936,7 +936,7 @@ export class VideoRepo {
     })
   }
 
-  static fetchTopTenCandidates = async () =>
+  static fetchTopTenCandidates = async (limit = 10) =>
     this.fetchVideoAggr({
       prevStages: [{ $match: { active: true, ...this.musicVideoScope } }],
       sortStage: {
@@ -948,7 +948,7 @@ export class VideoRepo {
         },
       },
       page: 1,
-      limit: 10,
+      limit,
     })
 
   static adminFetchFeatured = async (page = 1, limit = 50) => {

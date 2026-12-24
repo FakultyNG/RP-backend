@@ -23,7 +23,8 @@ exports.createNewArrivalNotification = async (content: any) => {
     },
     {
       $match: {
-        $or: [{ 'settings.allow_notifications': true }, { 'settings.new_arrivals': true }],
+        'settings.allow_notifications': true,
+        'settings.new_arrivals': true,
       },
     },
   ])

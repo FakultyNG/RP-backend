@@ -36,7 +36,11 @@ export class CategoryEnumService {
       return await legacy.save()
     }
 
-    const topTen = await CategoryEnumModel.findOne({ name: { $regex: /^Top 10/i } })
+    const topTen = await CategoryEnumModel.findOne({ name: { $regex: /^Top\s*(10|ten)\b/i } })
+    if (topTen && topTen.name !== 'Top 10') {
+      topTen.name = 'Top 10'
+      await topTen.save()
+    }
     const position = topTen
       ? topTen.position + 1
       : this.PERSONALIZED_DEFAULT_POSITION
