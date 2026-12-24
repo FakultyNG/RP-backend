@@ -281,35 +281,9 @@ export class AdminUploadService {
 
   static addVideo = async (input: AddVideoParams) => {
     const video = await withMongoDBSession(this._uploadVideoSession, input)
-    const releaseDate = video.releaseDate ? new Date(video.releaseDate) : null
-    const isUpcoming = Boolean(releaseDate && releaseDate.getTime() > Date.now())
-
-    if (!video.draft && isUpcoming) {
-      await ContentLifecycleNotificationService.publish({
-        eventKey: `vod:${video._id}:upcoming`,
-        title: 'New upcoming title',
-        description: `${video.title} is coming to Reeplay`,
-        category: 'upcoming_events',
-        route: '/upcoming',
-        type: 'UPCOMING_CONTENT',
-        audience: 'upcoming_events',
-        metadata: { contentId: video._id.toString(), contentType: 'vod' },
-        photo: video.landscapePhoto,
-      })
-    } else if (!video.draft && video.videoLink) {
-      await ContentLifecycleNotificationService.publish({
-        eventKey: `vod:${video._id}:new-arrival`,
-        title: 'New arrival',
-        description: `${video.title} is now available`,
-        category: 'new_arrivals',
-        route: '/uploads',
-        type: 'NEW_ARRIVAL',
-        audience: 'new_arrivals',
-        metadata: { contentId: video._id.toString(), contentType: 'vod' },
-        photo: video.landscapePhoto,
-      })
-    }
-
+    // S3 upload success is not publication. The readiness helper only sends
+    // after the backend confirms playable media and a published VOD.
+    await ContentLifecycleNotificationService.publishVodIfAvailable(video)
     return video
   }
 
@@ -563,6 +537,7 @@ export class AdminUploadService {
   static editVideo = async (input: EditVideoParams) => {
     const { video, replacedUploads } = await withMongoDBSession(this._editVideoSession, input)
     await Promise.allSettled(replacedUploads.map(uploadId => Purge.videoUploadById(uploadId)))
+    await ContentLifecycleNotificationService.publishVodIfAvailable(video)
     return video
   }
 
@@ -1030,12 +1005,13 @@ export class AdminUploadService {
     const hasProcessing = items.some(
       item => item.status === 'pending' || item.status === 'processing',
     )
-    const hasFailure = items.some(item => item.status === 'failed' || item.status === 'missing')
+    const hasFailure = items.some(item => item.status === 'failed' || (item.status === 'missing' && item.id !== null))
+    const trailerItems = items.filter(item => item.kind === 'trailer')
     const mediaReady =
       video.type === 'series'
         ? mainItems.some(item => item.status === 'ready')
         : mainItems.every(item => item.status === 'ready') &&
-          items.filter(item => item.kind === 'trailer').every(item => item.status === 'ready')
+          (!trailerItems.length || trailerItems.every(item => item.status === 'ready'))
     const now = new Date()
     const released = !video.releaseDate || video.releaseDate <= now
     const unexpired = !video.expiryDate || video.expiryDate > now

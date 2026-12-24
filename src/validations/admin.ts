@@ -368,6 +368,8 @@ export const addFeaturedContentSchema = {
     id: MONGO_DB_OBJECT_ID_SCHEMA.required(),
     expiry: STRING_SCHEMA.isoDate().required(),
     type: STRING_SCHEMA.valid('event', 'vod').required(),
+    placement: STRING_SCHEMA.valid('home', 'vertical').default('home'),
+    order: Joi.number().integer().min(1).max(5),
   }),
 }
 

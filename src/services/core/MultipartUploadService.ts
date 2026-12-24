@@ -106,6 +106,9 @@ export class MultipartUploadService {
       totalParts: session.totalParts,
       uploadedParts: parts,
       videoUploadId: session.videoUploadId ?? null,
+      // The admin client must never reuse an upload that has already been
+      // attached to another VOD/episode.
+      claimed: Boolean(session.claimedAt),
       expiresAt: session.expiresAt,
     }
   }

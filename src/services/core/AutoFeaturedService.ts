@@ -166,6 +166,7 @@ export class AutoFeaturedService {
       VideoModel.find({
         ...selectableFilter,
         active: true,
+        format: { $nin: ['vertical', 'short-film'] },
         releaseDate: { $lte: now },
         expiryDate: { $gt: now },
         'portraitPhoto.Key': { $exists: true },

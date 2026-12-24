@@ -8,6 +8,7 @@ export class AdminBulkDeleteController {
     const result = await AdminBulkDeleteService.deleteMany({
       resource: req.body?.resource,
       ids: req.body?.ids,
+      placement: req.body?.placement,
       currentUser: GetDefined.loggedInUser(req.user),
     })
 

@@ -177,10 +177,14 @@ export class SharedController extends UploadMediaUtils {
           limit,
         )
 
+    const visibleVideos = format === 'vertical'
+      ? videoDocuments.filter((video: any) => video.format === 'vertical')
+      : videoDocuments.filter((video: any) => video.format !== 'vertical')
+
     sendResponse({
       res,
       data: MovieMediaSourcesUtils.resolveMediaSources(
-        filterGuestVods(videoDocuments, user),
+        filterGuestVods(visibleVideos, user),
         videoQuality,
       ),
     })
@@ -727,6 +731,22 @@ export class SharedController extends UploadMediaUtils {
         videoQuality,
       ),
       message: '',
+    })
+  })
+
+  static getVerticalFeaturedVods = Catch.async(async ({ query, user }, res) => {
+    const currentUser = GetDefined.loggedInUser(user)
+    const { videoQuality } = currentUser
+    const { page, limit } = QueryParamsFeatures.paginagteParams(query)
+    const vods = await VideoRepo.fetchVerticalFeatured(page, Math.min(limit, 5))
+
+    sendResponse({
+      res,
+      data: MovieMediaSourcesUtils.resolveMediaSources(
+        filterGuestVods(vods, currentUser),
+        videoQuality,
+      ),
+      message: 'vertical featured contents fetched successful',
     })
   })
 

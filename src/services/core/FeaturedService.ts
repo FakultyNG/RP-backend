@@ -18,6 +18,8 @@ type AddFeaturedInput = {
   type: 'vod' | 'event'
   id: string
   expiry: string
+  placement?: 'home' | 'vertical'
+  order?: number
 }
 
 export class FeaturedService {
@@ -31,22 +33,41 @@ export class FeaturedService {
     ])
 
     return {
-      vods: MovieMediaSourcesUtils.resolveMediaSources(filterGuestVods(vods, user), quality),
+      vods: MovieMediaSourcesUtils.resolveMediaSources(filterGuestVods(vods.filter((vod: any) => vod.format !== 'vertical'), user), quality),
       events: filterGuestLives(events, user),
     }
   }
 
-  static addFeatured = async ({ id, type, expiry }: AddFeaturedInput) => {
+  static addFeatured = async ({ id, type, expiry, placement = 'home', order }: AddFeaturedInput) => {
+    if (placement === 'vertical' && type !== 'vod') {
+      throw new OperationalError('Vertical featured content must be a VOD', 400)
+    }
+    if (placement === 'vertical') {
+      const target = await VideoModel.findOne({ _id: id, format: 'vertical' }).select('_id').lean()
+      if (!target) throw new OperationalError('Only Vertical content can be added here', 400)
+      const count = await VideoModel.countDocuments({ verticalFeatured: true, verticalFeaturedSource: 'manual' })
+      const alreadyFeatured = await VideoModel.exists({ _id: id, verticalFeatured: true, verticalFeaturedSource: 'manual' })
+      if (!alreadyFeatured && count >= 5) {
+        throw new OperationalError('Only 5 manually featured Verticals are allowed', 409)
+      }
+      const added = await VideoRepo.addVerticalFeatured(id, expiry, order)
+      if (!added) throw new OperationalError('Invalid Vertical content', 404)
+      return
+    }
+
     await AutoFeaturedService.refreshIfDue(true)
     const [target, manualVideos, manualLives] = await Promise.all([
       type === 'vod'
-        ? VideoModel.findById(id).select('featured featuredSource').lean()
+        ? VideoModel.findById(id).select('featured featuredSource format').lean()
         : LiveModel.findById(id).select('featured featuredSource').lean(),
       VideoModel.countDocuments({ featured: true, featuredSource: { $ne: 'automatic' } }),
       LiveModel.countDocuments({ featured: true, featuredSource: { $ne: 'automatic' } }),
     ])
 
     if (target === null) throw new OperationalError('Invalid Id', 404)
+    if (type === 'vod' && (target as any).format === 'vertical') {
+      throw new OperationalError('Vertical content belongs in Vertical Featured', 400)
+    }
     const alreadyManual = target.featured && target.featuredSource !== 'automatic'
     if (!alreadyManual && manualVideos + manualLives >= AutoFeaturedService.limit) {
       throw new OperationalError('Only 10 manually featured contents are allowed', 409)
@@ -65,6 +86,18 @@ export class FeaturedService {
   }
 
   static getFeaturedContents = async (query: ExpressRequestQuery) => {
+    if (query.placement === 'vertical') {
+      const page = Math.max(guranteeNumericResult(query.page, 1), 1)
+      const limit = Math.max(Math.min(guranteeNumericResult(query.limit, 50), 50), 1)
+      return {
+        vods_contents: MovieMediaSourcesUtils.resolveMediaSources(
+          await VideoRepo.adminFetchVerticalFeatured(page, limit),
+          '720p',
+        ),
+        lives_contents: [],
+      }
+    }
+
     await AutoFeaturedService.refreshIfDue()
     const page = Math.max(guranteeNumericResult(query.page, 1), 1)
     const limit = Math.max(Math.min(guranteeNumericResult(query.limit, 50), 100), 1)

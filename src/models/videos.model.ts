@@ -178,6 +178,22 @@ const schema = new Schema(
       type: Date,
     },
 
+    verticalFeatured: {
+      type: Boolean,
+      default: false,
+      index: true,
+    },
+
+    verticalFeaturedSource: {
+      type: String,
+      enum: ['manual', 'automatic'],
+    },
+
+    verticalFeaturedAt: Date,
+    verticalFeaturedScore: Number,
+    verticalFeaturedOrder: Number,
+    vertical_feat_expiry: Date,
+
     videoLink: String,
     trailerLink: String,
     artistName: String,
@@ -266,6 +282,7 @@ schema.pre('save', function (next) {
 
 schema.index({ engagements: -1 })
 schema.index({ featured: 1, featuredSource: 1, feat_expiry: 1 })
+schema.index({ verticalFeatured: 1, verticalFeaturedSource: 1, verticalFeaturedOrder: 1, vertical_feat_expiry: 1 })
 schema.index({ isVideoReady: 1, isTrailerReady: 1 }, { name: '_videosReady' })
 schema.index({ expiryDate: 1, upcoming: 1 }, { name: '_upcoming' })
 schema.index(

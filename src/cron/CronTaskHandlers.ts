@@ -75,24 +75,7 @@ export class CronTaskHandlers {
         )
         this.checkTranscodedParentDocumentOrThrow(readyVideo, videoUploadDocumentId)
 
-        if (
-          readyVideo &&
-          !readyVideo.draft &&
-          readyVideo.active &&
-          (!readyVideo.releaseDate || readyVideo.releaseDate.getTime() <= Date.now())
-        ) {
-          await ContentLifecycleNotificationService.publish({
-            eventKey: `vod:${readyVideo._id}:new-arrival`,
-            title: 'New arrival',
-            description: `${readyVideo.title} is now available`,
-            category: 'new_arrivals',
-            route: '/uploads',
-            type: 'NEW_ARRIVAL',
-            audience: 'new_arrivals',
-            metadata: { contentId: readyVideo._id.toString(), contentType: 'vod' },
-            photo: readyVideo.landscapePhoto,
-          })
-        }
+        if (readyVideo) await ContentLifecycleNotificationService.publishVodIfAvailable(readyVideo)
 
         break
 

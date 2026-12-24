@@ -36,6 +36,7 @@ export type BulkDeleteResource = (typeof bulkDeleteResources)[number]
 type BulkDeleteInput = {
   resource: unknown
   ids: unknown
+  placement?: unknown
   currentUser: LoggedInUser
 }
 
@@ -66,8 +67,19 @@ export class AdminBulkDeleteService {
     }
   }
 
-  private static async removeFeatured(id: string) {
+  private static async removeFeatured(id: string, placement: 'home' | 'vertical' = 'home') {
     const autoFeaturedBlockedUntil = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+    if (placement === 'vertical') {
+      const video = await VideoModel.findOneAndUpdate(
+        { _id: id, verticalFeatured: true },
+        {
+          $set: { verticalFeatured: false },
+          $unset: { verticalFeaturedSource: 1, verticalFeaturedAt: 1, verticalFeaturedScore: 1, verticalFeaturedOrder: 1, vertical_feat_expiry: 1 },
+        },
+      )
+      if (!video) throw new OperationalError('Vertical featured content not found', 404)
+      return
+    }
     const video = await VideoModel.findByIdAndUpdate(id, {
       $set: { featured: false, autoFeaturedBlockedUntil },
       $unset: { feat_expiry: 1, featuredSource: 1, featuredAt: 1, featuredScore: 1 },
@@ -111,6 +123,7 @@ export class AdminBulkDeleteService {
   private static async removeOne(
     resource: BulkDeleteResource,
     id: string,
+    placement: 'home' | 'vertical',
     currentUser: LoggedInUser,
   ) {
     switch (resource) {
@@ -136,7 +149,7 @@ export class AdminBulkDeleteService {
       case 'upcoming':
         return this.removeUpcoming(id, currentUser)
       case 'featured':
-        return this.removeFeatured(id)
+        return this.removeFeatured(id, placement)
       case 'suggestions':
         return SuggestionService.adminDeleteSuggestionById(id)
     }
@@ -144,8 +157,9 @@ export class AdminBulkDeleteService {
 
   static deleteMany = async (input: BulkDeleteInput) => {
     const { resource, ids } = this.validateInput(input.resource, input.ids)
+    const placement = input.placement === 'vertical' ? 'vertical' : 'home'
     const results = await Promise.allSettled(
-      ids.map(id => this.removeOne(resource, id, input.currentUser)),
+      ids.map(id => this.removeOne(resource, id, placement, input.currentUser)),
     )
 
     const failed = results.flatMap((result, index) =>

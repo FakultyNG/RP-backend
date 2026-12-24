@@ -11,8 +11,8 @@ export class AdminFeaturedController {
     })
   })
 
-  static addFeatured = Catch.async(async ({ body: { type, id, expiry } }, res) => {
-    await FeaturedService.addFeatured({ id, type, expiry })
+  static addFeatured = Catch.async(async ({ body: { type, id, expiry, placement, order } }, res) => {
+    await FeaturedService.addFeatured({ id, type, expiry, placement, order })
 
     sendResponse({
       res,

@@ -88,7 +88,12 @@ type ComputeTotalEngagementsInput = {
 }
 
 export class VideoRepo {
-  private static musicVideoScope = { type: { $ne: 'music-video' } }
+  // Standard catalogue queries exclude both dedicated formats. They are
+  // surfaced only through their explicit feeds (Verticals and Short Films).
+  private static musicVideoScope = {
+    type: { $ne: 'music-video' },
+    format: { $nin: ['vertical', 'short-film'] },
+  }
 
   private static categoryMusicVideoScope = async (categoryId: string) => {
     const category = await CategoryEnumModel.findById(categoryId).select('name').lean()
@@ -137,6 +142,23 @@ export class VideoRepo {
       },
       $unset: { featuredScore: 1, autoFeaturedBlockedUntil: 1 },
     })
+
+  static addVerticalFeatured = async (id: string, expiry: string, order?: number) => {
+    const nextOrder = order ?? ((await VideoModel.findOne({ verticalFeatured: true }).sort({ verticalFeaturedOrder: -1 }).select('verticalFeaturedOrder').lean())?.verticalFeaturedOrder ?? 0) + 1
+    return VideoModel.findOneAndUpdate(
+      { _id: id, format: 'vertical' },
+      {
+        $set: {
+          verticalFeatured: true,
+          verticalFeaturedSource: 'manual',
+          verticalFeaturedAt: new Date(),
+          verticalFeaturedOrder: nextOrder,
+          vertical_feat_expiry: new Date(expiry),
+        },
+      },
+      { new: true },
+    )
+  }
 
   static totalVideosCountQuery = (filter: FilterQuery<Video> = {}) =>
     VideoModel.find(filter).countDocuments()
@@ -824,6 +846,7 @@ export class VideoRepo {
         {
           $match: {
             featured: true,
+            format: { $ne: 'vertical' },
             $or: [{ feat_expiry: { $exists: false } }, { feat_expiry: { $gt: now } }],
           },
         },
@@ -837,6 +860,56 @@ export class VideoRepo {
       page,
       limit,
     })
+  }
+
+  static fetchVerticalFeatured = async (page = 1, limit = 5) => {
+    const now = new Date()
+    const manual = await this.fetchVideoAggr({
+      prevStages: [{
+        $match: {
+          verticalFeatured: true,
+          format: 'vertical',
+          $or: [{ vertical_feat_expiry: { $exists: false } }, { vertical_feat_expiry: { $gt: now } }],
+        },
+      }],
+      sortStage: { $sort: { verticalFeaturedOrder: 1, verticalFeaturedAt: 1, _id: 1 } },
+      page,
+      limit,
+    })
+    if (manual.length >= limit) return manual
+
+    const excludedIds = manual.map(item => item._id)
+    const recent = await this.fetchVideoAggr({
+      prevStages: [{
+        $match: {
+          _id: { $nin: excludedIds },
+          active: true,
+          type: 'series',
+          format: 'vertical',
+          releaseDate: { $gte: new Date(now.getTime() - 3 * 86_400_000), $lte: now },
+        },
+      }],
+      sortStage: { $sort: { releaseDate: -1, _id: -1 } },
+      page: 1,
+      limit,
+    })
+    const rankedIds = [...excludedIds, ...recent.map(item => item._id)]
+    if (manual.length + recent.length >= limit) return [...manual, ...recent].slice(0, limit)
+
+    const engaged = await this.fetchVideoAggr({
+      prevStages: [{
+        $match: {
+          _id: { $nin: rankedIds },
+          active: true,
+          type: 'series',
+          format: 'vertical',
+        },
+      }],
+      sortStage: { $sort: { engagements: -1, viewsCount: -1, releaseDate: -1, _id: -1 } },
+      page: 1,
+      limit,
+    })
+    return [...manual, ...recent, ...engaged].slice((page - 1) * limit, page * limit)
   }
 
   static fetchTopTen = async (videoIds: string[], includeIneligible = false) => {
@@ -885,11 +958,31 @@ export class VideoRepo {
         {
           $match: {
             featured: true,
+            format: { $ne: 'vertical' },
             $or: [{ feat_expiry: { $exists: false } }, { feat_expiry: { $gt: now } }],
           },
         },
       ],
       sortStage: { $sort: { feat_expiry: -1, _id: -1 } },
+      excludePreReleased: false,
+      excludeExpired: false,
+      onlyReady: false,
+      page,
+      limit,
+    })
+  }
+
+  static adminFetchVerticalFeatured = async (page = 1, limit = 50) => {
+    const now = new Date()
+    return this.fetchVideoAggr({
+      prevStages: [{
+        $match: {
+          verticalFeatured: true,
+          format: 'vertical',
+          $or: [{ vertical_feat_expiry: { $exists: false } }, { vertical_feat_expiry: { $gt: now } }],
+        },
+      }],
+      sortStage: { $sort: { verticalFeaturedOrder: 1, verticalFeaturedAt: 1, _id: 1 } },
       excludePreReleased: false,
       excludeExpired: false,
       onlyReady: false,
@@ -966,7 +1059,9 @@ export class VideoRepo {
       $or: [{ upcoming: { $ne: true } }, { releaseDate: { $lte: new Date() } }],
     }
     match.type = type ?? { $ne: 'music-video' }
-    if (format) match.format = format
+    // Verticals have their own feed and must not leak into Home/Library's
+    // normal catalogue. They are included only when explicitly requested.
+    match.format = format ?? { $nin: ['vertical', 'short-film'] }
     if (search)
       match.title = { $regex: search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), $options: 'i' }
     if (genreId) match.genre = toObjectId(genreId)
