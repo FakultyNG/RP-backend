@@ -168,8 +168,11 @@ export class MediaService {
       await this._updateUserEmail(data.email, userDocument)
     }
 
-    userDocument.first_name = data.firstName || userDocument.first_name
-    userDocument.last_name = data.lastName || userDocument.last_name
+    // Treat an explicitly supplied empty last name as intentional. Social
+    // sign-in completion uses one display-name field and clears any provider
+    // placeholder surname (for example, "User").
+    if (data.firstName !== undefined) userDocument.first_name = data.firstName
+    if (data.lastName !== undefined) userDocument.last_name = data.lastName
     userDocument.country_code = data.countryCode || userDocument.country_code
     userDocument.mobile = data.mobile || userDocument.mobile
     userDocument.country = data.country || userDocument.country
