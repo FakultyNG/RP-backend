@@ -831,13 +831,23 @@ export class AdminUploadService {
   ) => {
     const { page, limit } = QueryParamsFeatures.paginagteParams(query)
 
+    // These two titles were uploaded before the short-film format was added.
+    // Keep them visible in Short Films while preventing them from polluting Movies
+    // until their stored format is corrected by the next content edit.
+    const legacyShortFilmTitle = /^(the combatant|short ride)$/i
+    const formatFilter = query.format === 'short-film'
+      ? { $or: [{ format: 'short-film' }, { title: legacyShortFilmTitle }] }
+      : query.format === 'standard'
+        ? { format: { $ne: 'short-film' }, title: { $not: legacyShortFilmTitle } }
+        : query.format === 'vertical'
+          ? { format: 'vertical' }
+          : {}
+
     const queryParams: FetchVideosParams = {
       prevStages: [{
         $match: {
           type,
-          ...(query.format === 'standard' || query.format === 'short-film' || query.format === 'vertical'
-            ? { format: query.format }
-            : {}),
+          ...formatFilter,
         },
       }],
       excludeExpired: false,
