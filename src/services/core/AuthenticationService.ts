@@ -14,6 +14,7 @@ import { MulterFile, StringOrObjectId } from '../../types'
 import { throwReasonIfAny } from '../../utils/promises'
 import { MediaManagement } from '../media-management'
 import { GetDefined } from '../../utils/GetDefined'
+import { OAuth2Client } from 'google-auth-library'
 
 type Role = UserSchema['role']
 
@@ -25,6 +26,8 @@ interface CreateUserInput {
 
 export class AuthenticationService {
   private static appleKeysCache: { expiresAt: number; keys: Record<string, any> } | undefined
+
+  private static googleClient = new OAuth2Client()
 
   private static appleKeys = async () => {
     if (this.appleKeysCache && this.appleKeysCache.expiresAt > Date.now()) {
@@ -515,6 +518,76 @@ export class AuthenticationService {
       role: userDocument.role,
       accessToken,
       refreshToken,
+    }
+  }
+
+  static signInWithGoogle = async (idToken: string) => {
+    if (!idToken || typeof idToken !== 'string') {
+      throw new OperationalError('Google ID token is required', 400)
+    }
+    if (!env.GOOGLE_WEB_CLIENT_ID) {
+      throw new OperationalError('Google sign in is not configured', 503)
+    }
+
+    let payload
+    try {
+      const ticket = await this.googleClient.verifyIdToken({
+        idToken,
+        audience: env.GOOGLE_WEB_CLIENT_ID,
+      })
+      payload = ticket.getPayload()
+    } catch {
+      throw new OperationalError('Invalid Google ID token', 401)
+    }
+
+    const googleSub = payload?.sub
+    const email = payload?.email?.toLowerCase().trim()
+    if (!googleSub || !email || payload?.email_verified !== true) {
+      throw new OperationalError('Google account email could not be verified', 401)
+    }
+
+    let userDocument = await UserModel.findOne({ google_sub: googleSub })
+    if (!userDocument) {
+      userDocument = await UserModel.findOne({ email, role: 'customer' })
+      if (userDocument) {
+        userDocument.google_sub = googleSub
+        await userDocument.save()
+      }
+    }
+
+    if (!userDocument) {
+      const providerName = (payload.name || [payload.given_name, payload.family_name]
+        .filter(Boolean)
+        .join(' ')).trim()
+      const generatedPassword = randomBytes(32).toString('hex')
+      userDocument = await new UserModel({
+        first_name: (providerName || 'Google User').slice(0, 80),
+        last_name: '',
+        email,
+        google_sub: googleSub,
+        password: await Password.encrypt(generatedPassword),
+        role: 'customer',
+        verified: true,
+        approved: true,
+      }).save()
+      await this._autoCreateUserSettingsOnSignUp(userDocument._id)
+    }
+
+    userDocument.throwIfDeleted()
+    if (userDocument.role !== 'customer') {
+      throw new OperationalError('Google sign in is available for customer accounts only', 403)
+    }
+    if (userDocument.suspended) {
+      throw new OperationalError('you have been suspended from using our services, contact support', 403)
+    }
+
+    const tokenPayload = TokenManager.makePayload(userDocument)
+    return {
+      _id: userDocument._id,
+      email: userDocument.email,
+      role: userDocument.role,
+      accessToken: TokenManager.sign('access', tokenPayload),
+      refreshToken: TokenManager.sign('refresh', tokenPayload),
     }
   }
 

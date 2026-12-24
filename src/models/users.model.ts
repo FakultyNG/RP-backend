@@ -39,6 +39,14 @@ const schema = new Schema(
       sparse: true,
     },
 
+    // Stable subject supplied by Google Sign-In.
+    google_sub: {
+      type: String,
+      trim: true,
+      unique: true,
+      sparse: true,
+    },
+
     country_code: {
       type: String,
       trim: true,

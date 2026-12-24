@@ -96,6 +96,16 @@ export class OnboardingController {
     })
   })
 
+  static googleSignIn = Catch.async(async (req, res) => {
+    const { idToken } = req.body
+
+    sendResponse({
+      res,
+      message: 'Sign in with Google successful',
+      data: await AuthenticationService.signInWithGoogle(idToken),
+    })
+  })
+
   static authTokenValidity = Catch.async(async (req, res) => {
     const { token } = req.query
 
