@@ -835,7 +835,7 @@ export class AdminUploadService {
       prevStages: [{
         $match: {
           type,
-          ...(query.format === 'short-film' || query.format === 'vertical'
+          ...(query.format === 'standard' || query.format === 'short-film' || query.format === 'vertical'
             ? { format: query.format }
             : {}),
         },
