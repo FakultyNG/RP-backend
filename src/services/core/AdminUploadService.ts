@@ -832,7 +832,14 @@ export class AdminUploadService {
     const { page, limit } = QueryParamsFeatures.paginagteParams(query)
 
     const queryParams: FetchVideosParams = {
-      prevStages: [{ $match: { type, ...(query.format === 'short-film' ? { format: 'short-film' } : {}) } }],
+      prevStages: [{
+        $match: {
+          type,
+          ...(query.format === 'short-film' || query.format === 'vertical'
+            ? { format: query.format }
+            : {}),
+        },
+      }],
       excludeExpired: false,
       excludePreReleased: false,
       // Admins must still be able to see and diagnose uploads while HLS
