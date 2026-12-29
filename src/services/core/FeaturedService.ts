@@ -23,7 +23,11 @@ type AddFeaturedInput = {
 }
 
 export class FeaturedService {
-  static searchVideosByText = async (text: string, user: LoggedInUser | undefined) => {
+  static searchVideosByText = async (
+    text: string,
+    user: LoggedInUser | undefined,
+    placement: 'home' | 'vertical' = 'home',
+  ) => {
     const reg = new RegExp(escapeSearchText(text.trim()), 'i')
     const quality: VideoQuality = user?.videoQuality || 'automatic'
 
@@ -32,8 +36,12 @@ export class FeaturedService {
       LiveMediaSourcesUtils.resolveSources(await LiveRepo.searchLivesByTextReg(reg), quality),
     ])
 
+    const scopedVods = placement === 'vertical'
+      ? vods.filter((vod: any) => vod.format === 'vertical')
+      : vods.filter((vod: any) => vod.format !== 'vertical')
+
     return {
-      vods: MovieMediaSourcesUtils.resolveMediaSources(filterGuestVods(vods.filter((vod: any) => vod.format !== 'vertical'), user), quality),
+      vods: MovieMediaSourcesUtils.resolveMediaSources(filterGuestVods(scopedVods, user), quality),
       events: filterGuestLives(events, user),
     }
   }

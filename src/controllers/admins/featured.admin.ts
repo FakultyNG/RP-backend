@@ -3,11 +3,12 @@ import { Catch } from '../../utils/Catch'
 import { sendResponse } from '../../utils/responder'
 
 export class AdminFeaturedController {
-  static searchContents = Catch.async(async ({ params: { text }, user }, res) => {
+  static searchContents = Catch.async(async ({ params: { text }, query, user }, res) => {
+    const placement = query.placement === 'vertical' ? 'vertical' : 'home'
     sendResponse({
       res,
       message: 'contents fetched successful',
-      data: await FeaturedService.searchVideosByText(text, user),
+      data: await FeaturedService.searchVideosByText(text, user, placement),
     })
   })
 
