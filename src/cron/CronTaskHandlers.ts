@@ -25,6 +25,7 @@ import { ContentLifecycleNotificationService } from '../services/core/ContentLif
 import { PlatformSettingsService } from '../services/core/PlatformSettingsService'
 import { MultipartUploadService } from '../services/core/MultipartUploadService'
 import { ContentAvailabilityReminderService } from '../services/core/ContentAvailabilityReminderService'
+import { MediaAccess } from '../services/media-access'
 
 export class CronTaskHandlers {
   static sendDueVodAvailabilityReminders = async () => {
@@ -154,26 +155,83 @@ export class CronTaskHandlers {
     }
   }
 
+  protected static _markTranscodedDocumentParentNotReady = async ({
+    parentId,
+    parentType,
+  }: VideoUpload) => {
+    const update = { isVideoReady: false }
+    const trailerUpdate = { isTrailerReady: false }
+
+    switch (parentType) {
+      case 'vod':
+        await VideoModel.findByIdAndUpdate(parentId, update)
+        break
+      case 'vod-trailer':
+        await VideoModel.findByIdAndUpdate(parentId, trailerUpdate)
+        break
+      case 'episode':
+        await EpisodeModel.findByIdAndUpdate(parentId, update)
+        break
+      case 'episode-trailer':
+        await EpisodeModel.findByIdAndUpdate(parentId, trailerUpdate)
+        break
+      case 'season-trailer':
+        await SeasonModel.findByIdAndUpdate(parentId, trailerUpdate)
+        break
+      default:
+        break
+    }
+  }
+
   static updateVideoUploadDoc = async (document: VideoUpload) => {
     try {
       if (!document.hlsKey) {
         return
       }
 
-      document.isTranscoded = await S3.objectExists(document.hlsKey)
+      const masterExists = await S3.objectExists(document.hlsKey)
 
-      if (!document.isTranscoded) {
+      if (!masterExists) {
+        document.isTranscoded = false
+        document.hlsValidatedAt = null
         if (document.hlsJobId) {
           const job = await MediaConvert.getJob(document.hlsJobId)
           if (job?.Status === 'ERROR' || job?.Status === 'CANCELED') {
             document.hlsStatus = 'failed'
             document.hlsError = job.ErrorMessage ?? `MediaConvert job ${job.Status.toLowerCase()}`
+            await this._markTranscodedDocumentParentNotReady(document)
             await document.save()
           }
         }
         return
       }
 
+      const hlsHealth = await MediaAccess.validateHlsOutput(document.hlsKey)
+      if (!hlsHealth.ready) {
+        document.isTranscoded = false
+        document.hlsValidatedAt = new Date()
+        document.hlsStatus = 'processing'
+        document.hlsError = hlsHealth.reason
+
+        if (document.hlsJobId) {
+          const job = await MediaConvert.getJob(document.hlsJobId)
+          if (job?.Status === 'ERROR' || job?.Status === 'CANCELED') {
+            document.hlsStatus = 'failed'
+            document.hlsError = job.ErrorMessage ?? `MediaConvert job ${job.Status.toLowerCase()}`
+          } else if (job?.Status === 'COMPLETE') {
+            document.hlsStatus = 'failed'
+          }
+        } else {
+          document.hlsStatus = 'failed'
+        }
+
+        await this._markTranscodedDocumentParentNotReady(document)
+        await document.save()
+        return
+      }
+
+      document.isTranscoded = true
+      document.hlsValidatedAt = new Date()
       document.hlsStatus = 'ready'
       document.hlsError = null
       await this._updateTranscodedDocumentParent(document)

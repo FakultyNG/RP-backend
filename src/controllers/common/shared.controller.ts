@@ -448,8 +448,12 @@ export class SharedController extends UploadMediaUtils {
       if (episodeResult.status === 'rejected') throw episodeResult.reason
 
       const episode = episodeResult.value
-      if (!episode || episode.draft || !episode.isVideoReady) {
+      if (!episode || episode.draft) {
         throw new OperationalError('Episode is not ready for playback', 404)
+      }
+
+      if (!episode.isVideoReady) {
+        throw new OperationalError('Episode is still processing', 409)
       }
 
       const season = await SeasonModel.findById(episode.season).select('video')
@@ -541,7 +545,8 @@ export class SharedController extends UploadMediaUtils {
           ? await VideoUploadModel.findById(videoDocument.videoUpload)
           : null
 
-        if (vodUploadDocument?.isTranscoded) {
+        if (vodUploadDocument?.isTranscoded &&
+            (!vodUploadDocument.hlsKey || vodUploadDocument.hlsStatus === 'ready')) {
           source = req.query.download === 'true'
             ? MediaAccess.getSignedVideoURL(vodUploadDocument.key)
             : VidUploadUtils.getResSourceUrl(vodUploadDocument, quality)
@@ -551,6 +556,10 @@ export class SharedController extends UploadMediaUtils {
         if (videoDocument.videoLink) {
           source = videoDocument.videoLink
           break
+        }
+
+        if (vodUploadDocument?.hlsStatus === 'processing' || vodUploadDocument?.hlsStatus === 'pending') {
+          throw new OperationalError('Video is still processing', 409)
         }
 
         if (vodUploadDocument == null || vodUploadDocument.isTranscoded === false) {
@@ -563,7 +572,8 @@ export class SharedController extends UploadMediaUtils {
           ? await VideoUploadModel.findById(videoDocument.trailerUpload)
           : null
 
-        if (videoUploadDocument?.isTranscoded) {
+        if (videoUploadDocument?.isTranscoded &&
+            (!videoUploadDocument.hlsKey || videoUploadDocument.hlsStatus === 'ready')) {
           source = VidUploadUtils.getResSourceUrl(videoUploadDocument, quality)
           break
         }
@@ -571,6 +581,10 @@ export class SharedController extends UploadMediaUtils {
         if (videoDocument.trailerLink) {
           source = videoDocument.trailerLink
           break
+        }
+
+        if (videoUploadDocument?.hlsStatus === 'processing' || videoUploadDocument?.hlsStatus === 'pending') {
+          throw new OperationalError('Trailer is still processing', 409)
         }
 
         if (videoUploadDocument == null || videoUploadDocument.isTranscoded === false) {

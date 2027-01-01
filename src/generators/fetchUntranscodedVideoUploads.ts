@@ -2,10 +2,15 @@ import { VideoUploadModel } from '../models/videoupload.model'
 
 export async function* fetchUntranscodedVideoUploadDocumentsGenerator() {
   const limit = 10
+  const staleValidationCutoff = new Date(Date.now() - 10 * 60 * 1000)
   const cursor = VideoUploadModel.find({
-    isTranscoded: false,
     hlsKey: { $exists: true, $ne: null },
     hlsStatus: { $ne: 'failed' },
+    $or: [
+      { isTranscoded: false },
+      { hlsValidatedAt: null },
+      { hlsValidatedAt: { $lt: staleValidationCutoff } },
+    ],
   })
     .sort({ _id: 1 })
     .cursor({ batchSize: limit })

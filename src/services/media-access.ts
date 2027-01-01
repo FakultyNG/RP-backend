@@ -27,7 +27,9 @@ export class MediaAccess {
     const token = jwt.sign(
       { scope: 'railway-video', key } satisfies VideoPlaybackToken,
       env.JWT_SECRET,
-      { expiresIn: '1d' },
+      // Playback URLs are intentionally short-lived. The client obtains a
+      // fresh URL from /video-source whenever playback starts or recovers.
+      { expiresIn: '2h' },
     )
     return `${env.PUBLIC_MEDIA_ORIGIN}/media/video/${encodeURIComponent(token)}`
   }
@@ -56,12 +58,64 @@ export class MediaAccess {
 
   private static createHlsToken = (key: string) =>
     jwt.sign({ scope: 'railway-hls', key } satisfies HlsPlaybackToken, env.JWT_SECRET, {
-      expiresIn: '1d',
+      expiresIn: '2h',
     })
 
   static getHlsPlaybackURL = (key: string) => {
     const token = this.createHlsToken(key)
     return `${env.PUBLIC_MEDIA_ORIGIN}/media/hls/${encodeURIComponent(token)}`
+  }
+
+  /**
+   * Confirms that an HLS output is actually playable, rather than merely
+   * confirming that MediaConvert created master.m3u8. A master playlist can
+   * exist briefly before its rendition playlist and media segments are
+   * available, and publishing during that window produces an endless player
+   * spinner.
+   */
+  static validateHlsOutput = async (masterKey: string) => {
+    const readManifest = async (key: string) => {
+      const object = await S3.getVideoObject(key)
+      if (!object.Body) throw new Error(`HLS object has no body: ${key}`)
+      return object.Body.transformToString()
+    }
+
+    try {
+      const master = await readManifest(masterKey)
+      const parentDirectory = path.posix.dirname(masterKey)
+      const childManifest = master
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(line => line && !line.startsWith('#'))
+
+      if (!childManifest) return { ready: false, reason: 'master playlist has no rendition' }
+
+      const childKey = path.posix.normalize(path.posix.join(parentDirectory, childManifest))
+      if (!childKey.startsWith('railway-hls/') || !childKey.toLowerCase().endsWith('.m3u8')) {
+        return { ready: false, reason: 'master playlist has an invalid rendition path' }
+      }
+
+      const rendition = await readManifest(childKey)
+      const segment = rendition
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .find(line => line && !line.startsWith('#'))
+
+      if (!segment) return { ready: false, reason: 'rendition playlist has no media segment' }
+
+      const segmentKey = path.posix.normalize(path.posix.join(path.posix.dirname(childKey), segment))
+      if (!segmentKey.startsWith('railway-hls/')) {
+        return { ready: false, reason: 'rendition playlist has an invalid segment path' }
+      }
+
+      if (!(await S3.objectExists(segmentKey))) {
+        return { ready: false, reason: 'first media segment is missing' }
+      }
+
+      return { ready: true as const, reason: null }
+    } catch (error: any) {
+      return { ready: false, reason: error?.message ?? 'HLS output is not readable' }
+    }
   }
 
   private static verifyHlsToken = (token: string): HlsPlaybackToken => {

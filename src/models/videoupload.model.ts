@@ -77,6 +77,13 @@ const schema = new Schema(
       type: String,
       default: null,
     },
+
+    // Prevent the readiness reconciler from trusting an HLS output forever.
+    // Existing uploads without this field are intentionally revalidated.
+    hlsValidatedAt: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

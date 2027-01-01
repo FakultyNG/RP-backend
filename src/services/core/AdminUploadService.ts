@@ -875,7 +875,7 @@ export class AdminUploadService {
       throw new OperationalError('Not found', 404)
     }
 
-    if (!videoUploadDocument.isTranscoded) {
+    if (!videoUploadDocument.isTranscoded || videoUploadDocument.hlsStatus === 'ready') {
       // The admin polls this endpoint while processing. Reconcile the exact
       // upload immediately as a fallback to the background batch worker.
       await CronTaskHandlers.updateVideoUploadDoc(videoUploadDocument)
@@ -927,7 +927,7 @@ export class AdminUploadService {
         await CronTaskHandlers.reconcileReadyUploadParent(upload)
       }
 
-      if (live && !upload.isTranscoded && upload.hlsStatus !== 'failed') {
+      if (live && (!upload.isTranscoded || upload.hlsStatus === 'ready') && upload.hlsStatus !== 'failed') {
         await CronTaskHandlers.updateVideoUploadDoc(upload)
       }
 
